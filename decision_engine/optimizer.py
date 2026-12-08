@@ -13,17 +13,8 @@ from decision_engine.strategy_library import STRATEGIES
 logger = logging.getLogger(__name__)
 
 
-def optimize_strategies_vectorized(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Select best strategies across the portfolio using a V2 enterprise framework:
-    1. Base Expected Value calculation (Gain - Cost)
-    2. Risk Adjustment (Probability-scaled penalties)
-    3. Eligibility Rules (Business logic exclusions, fail-closed)
-    4. Portfolio Allocation (Budget & Strategy Caps)
-    """
-    df = df.copy()
-    logger.info("Running V2 Multi-Layer Decision Optimization...")
-
+def build_strategy_candidates(df: pd.DataFrame) -> tuple[dict, dict]:
+    """Calculate eligible risk-adjusted scenario values and costs for the allocator."""
     strategy_net_values = {}
     strategy_costs = {}
 
@@ -64,8 +55,13 @@ def optimize_strategies_vectorized(df: pd.DataFrame) -> pd.DataFrame:
         strategy_net_values[strategy] = final_value
         strategy_costs[strategy] = pd.Series(cost, index=df.index)
 
-    # 4. Portfolio Allocation
-    df, summary = allocate_portfolio(df, strategy_net_values, strategy_costs)
+    return strategy_net_values, strategy_costs
+
+
+def optimize_strategies_vectorized(df: pd.DataFrame) -> pd.DataFrame:
+    """Allocate eligible strategies under the configured budget and caps."""
+    logger.info("Running V2 Multi-Layer Decision Optimization...")
+    df, summary = allocate_portfolio(df, *build_strategy_candidates(df))
     logger.info("Allocation summary: %s", summary)
 
     return df

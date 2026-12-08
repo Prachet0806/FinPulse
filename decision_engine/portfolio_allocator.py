@@ -13,7 +13,7 @@ from decision_engine.strategy_library import STRATEGIES
 logger = logging.getLogger(__name__)
 
 
-def _exact_selection(candidates: pd.DataFrame, total_customers: int, budget: float):
+def _exact_selection(candidates: pd.DataFrame, total_customers: int, budget: float, *, strict: bool):
     """Solve the one-action-per-customer budgeted assignment for small cohorts."""
     from scipy.optimize import Bounds, LinearConstraint, milp
     from scipy.sparse import coo_matrix
@@ -21,7 +21,8 @@ def _exact_selection(candidates: pd.DataFrame, total_customers: int, budget: flo
     n = len(candidates)
     customer_codes = pd.Categorical(candidates["idx"]).codes
     strategies = [s for s in STRATEGIES if s != "no_action"]
-    strategy_codes = pd.Categorical(candidates["strategy"], categories=strategies).codes
+    # Pandas uses int8 for four strategy codes. Widen before adding the cohort offset.
+    strategy_codes = pd.Categorical(candidates["strategy"], categories=strategies).codes.astype(np.intp)
     cols = np.arange(n)
     rows = np.concatenate([
         customer_codes,
@@ -36,12 +37,15 @@ def _exact_selection(candidates: pd.DataFrame, total_customers: int, budget: flo
     caps = [max(1, math.ceil(total_customers * STRATEGIES[s].get("cap_percent", 1)))
             for s in strategies]
     upper = np.array([1.0] * total_customers + [float(budget)] + caps)
+    options = {"time_limit": 10}
+    if strict:
+        options["mip_rel_gap"] = 0.0
     result = milp(
         c=-candidates["net_value"].to_numpy(dtype=float),
         integrality=np.ones(n),
         bounds=Bounds(0, 1),
         constraints=LinearConstraint(matrix, -np.inf, upper),
-        options={"time_limit": 10},
+        options=options,
     )
     if result.x is None or not result.success:
         logger.warning("Exact allocation unavailable (%s); using greedy fallback", result.message)
@@ -154,7 +158,9 @@ def allocate_portfolio(
     selection_method = "greedy"
     chosen = candidates
     if method == "exact" or (method == "auto" and total_customers <= 200):
-        exact = _exact_selection(candidates, total_customers, float(budget_remaining))
+        exact = _exact_selection(
+            candidates, total_customers, float(budget_remaining), strict=method == "exact"
+        )
         if exact is not None:
             chosen = exact
             selection_method = "exact"

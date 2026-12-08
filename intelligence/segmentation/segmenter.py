@@ -23,24 +23,15 @@ SEGMENT_FEATURES = [
 ]
 
 
-def find_optimal_k(X_scaled, min_k=2, max_k=6):
-    """
-    Find optimal number of clusters using Silhouette Score.
-    Guards against N < max_k.
-    """
+def candidate_silhouette_scores(X_scaled, min_k=2, max_k=6):
+    """Score each feasible candidate K on the seeded training sample."""
     n = X_scaled.shape[0]
     if n < 2:
         raise ValueError(f"Not enough rows for clustering (n={n})")
     max_k = min(max_k, n - 1)
-    if max_k < min_k:
-        logger.warning("N=%d too small; falling back to k=%d", n, min_k)
-        return min_k
-    logger.info("Analyzing optimal K between %d and %d...", min_k, max_k)
-
-    best_k = min_k
-    best_score = -1
-
+    scores = {}
     for k in range(min_k, max_k + 1):
+        scores[k] = None
         kmeans = KMeans(n_clusters=k, random_state=RANDOM_SEED, n_init=10)
         labels = kmeans.fit_predict(X_scaled)
         # Silhouette undefined for single-cluster labelings
@@ -54,11 +45,15 @@ def find_optimal_k(X_scaled, min_k=2, max_k=6):
             logger.warning("Skipping silhouette for k=%d: sampled labels are degenerate", k)
             continue
         logger.info("K=%d, Silhouette Score=%.4f", k, score)
+        scores[k] = float(score)
+    return scores
 
-        if score > best_score:
-            best_score = score
-            best_k = k
 
+def find_optimal_k(X_scaled, min_k=2, max_k=6):
+    """Select the first K with the highest defined silhouette score."""
+    scores = candidate_silhouette_scores(X_scaled, min_k, max_k)
+    valid = {k: score for k, score in scores.items() if score is not None}
+    best_k = max(valid, key=valid.get) if valid else min_k
     logger.info("Optimal K identified: %d", best_k)
     return best_k
 

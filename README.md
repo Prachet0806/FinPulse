@@ -1,6 +1,27 @@
 # FinPulse
 
-FinPulse is a **demonstration decision-support system** for customer retention. It trains a churn model on labeled historical records, scores a held-out cohort, and estimates strategy scenarios under a fixed budget. The bundled Telco churn dataset is a proxy; the strategy effects, costs, credit risk penalties, 10× financial scaling, and projected returns have **not** been validated for a financial institution. Do not treat its scenarios as measured gains or authorize real customer actions from them.
+**FinPulse demonstrates how churn scores can inform a budget-constrained retention scenario, with separate measurements for prediction quality and allocation quality.**
+
+The bundled Telco churn dataset is a proxy. The strategy effects, costs, credit risk penalties, 10× financial scaling, and projected returns remain unvalidated for financial institutions. Use the scenarios for demonstration and offline evaluation.
+
+## Headline results
+
+The Telco proxy holdout contains 1,409 customers, including 374 churners. Precision and recall use a 0.50 churn threshold. PR-AUC is average precision.
+
+| Model | ROC-AUC | PR-AUC (AP) | Precision | Recall | Brier ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Majority class (training prevalence) | 0.500 | 0.265 | 0.000 | 0.000 | 0.195 |
+| Tenure only | 0.730 | 0.428 | 0.000 | 0.000 | 0.169 |
+| Logistic regression | 0.840 | 0.621 | 0.652 | 0.500 | 0.139 |
+| Random Forest | 0.841 | 0.647 | 0.548 | 0.743 | 0.153 |
+
+The Random Forest had higher average precision and recall than logistic regression. Logistic regression had higher precision and a lower Brier score. In 30 sampled cohorts of 200 customers, greedy allocation delivered 22.87% less risk-adjusted scenario value on average than exact allocation.
+
+See the [results and calibration plot](docs/results.md) and the [model card](docs/model-card.md). Run `python scripts/report_metrics.py` from the repository root to regenerate the results.
+
+![Earlier FinPulse dashboard showing simulated retention metrics, customer segments, and strategy allocation](docs/images/dashboard_main.png)
+
+*Earlier demo dashboard capture. The figures shown are scenario estimates from that version.*
 
 ## Current workflow
 
@@ -8,7 +29,7 @@ FinPulse is a **demonstration decision-support system** for customer retention. 
 2. A fitted feature transformer stores imputation values, engagement normalization bounds, and categorical levels. Clustering and the churn model fit on training rows only. Segment labels remain neutral because KMeans IDs have no inherent business meaning.
 3. The model bundle is published to `models/finpulse_bundle.joblib`. A separate `data/processed/evaluation.parquet` contains predictions for the untouched holdout. The dashboard reads this snapshot; opening it does not retrain.
 4. Inference accepts an unlabeled CSV and uses the stored bundle without fitting. A missing or incompatible bundle is an error.
-5. The decision engine estimates gain, cost, and risk penalties from static scenario assumptions. Allocation uses an exact integer solution for at most 200 customers and a greedy approximation above that size.
+5. The decision engine estimates gain, cost, and risk penalties from static scenario assumptions. Allocation attempts an integer solution for cohorts of at most 200 customers and uses greedy for larger cohorts or if the solver cannot complete.
 
 ## Setup
 
@@ -47,6 +68,6 @@ The bundled data are cross-sectional, so the 20% stratified holdout provides off
 
 ## Quality and limits
 
-Run `pytest -q` for local checks. CI runs the test suite and `pip-audit` as required gates. Streamlit 1.66.1 and Pillow 13 resolve the earlier dependency conflict. The allocator is exact only for cohorts of at most 200 customers; larger cohorts use a heuristic. K selection samples up to 2,000 rows for silhouette scoring. No million-row performance claim is made without a benchmark.
+Run `pytest -q` for local checks. CI runs the test suite and `pip-audit` as required gates. Streamlit 1.66.1 and Pillow 13 resolve the earlier dependency conflict. K selection samples up to 2,000 rows for silhouette scoring. The measured allocation results cover cohorts of 180, 200, and 220 customers.
 
 See [the documentation index](docs/README.md) for module details.

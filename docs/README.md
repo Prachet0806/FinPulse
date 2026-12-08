@@ -6,6 +6,7 @@ Modular, function-by-function reference for the FinPulse Customer Decision Intel
 
 - Start with [Overview](01-overview.md) if you are new.
 - Follow [Getting Started](03-getting-started.md) to run the system.
+- See the [offline results](results.md) and [churn model card](model-card.md) for evaluation and intended use.
 - Jump to any functional module below for deep reference.
 
 ## Index

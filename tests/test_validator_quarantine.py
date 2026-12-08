@@ -16,6 +16,10 @@ def test_quarantine_bad_rows_continue():
     assert len(quarantine) == 2
     assert len(clean) == 1
     assert report["n_output"] == 1
+    assert report["n_quarantined"] == 2
+    assert report["quarantine_reasons"]["missing_customer_id"] == 1
+    assert report["quarantine_reasons"]["invalid_tenure"] == 1
+    assert report["quarantine_reasons"]["invalid_churn_label"] == 1
     # Backward-compat wrapper still returns just the frame
     assert len(validate_data(df)) == 1
 

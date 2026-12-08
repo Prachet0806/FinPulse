@@ -10,30 +10,22 @@ from configs.settings import REQUIRED_COLUMNS
 logger = logging.getLogger(__name__)
 
 
-def _quarantine_mask(df: pd.DataFrame, require_target: bool = True) -> pd.Series:
-    """Rows that are structurally unusable: missing IDs, bad ranges, bad Churn."""
-    mask = pd.Series(False, index=df.index)
-
-    required = REQUIRED_COLUMNS if require_target else [c for c in REQUIRED_COLUMNS if c != "Churn"]
-    for col in required:
-        if col not in df.columns:
-            # Missing column entirely -> everything is quarantined
-            return pd.Series(True, index=df.index)
-    # customerID missing
-    mask = mask | df["customerID"].isna() | (df["customerID"].astype(str).str.strip() == "")
-    # tenure must be numeric >= 0
+def _structural_reasons(df, require_target, missing_cols):
+    """Return one mask per structural quarantine reason."""
+    if missing_cols:
+        return {"missing_required_columns": pd.Series(True, index=df.index)}
     tenure = pd.to_numeric(df["tenure"], errors="coerce")
-    mask = mask | tenure.isna() | ~np.isfinite(tenure) | (tenure < 0)
-    # MonthlyCharges numeric >= 0
     monthly = pd.to_numeric(df["MonthlyCharges"], errors="coerce")
-    mask = mask | monthly.isna() | ~np.isfinite(monthly) | (monthly < 0)
-    # Churn domain
+    total = pd.to_numeric(df["TotalCharges"], errors="coerce")
+    reasons = {
+        "missing_customer_id": df["customerID"].isna() | (df["customerID"].astype(str).str.strip() == ""),
+        "invalid_tenure": tenure.isna() | ~np.isfinite(tenure) | (tenure < 0),
+        "invalid_monthly_charges": monthly.isna() | ~np.isfinite(monthly) | (monthly < 0),
+        "invalid_total_charges": (total.notna() & ~np.isfinite(total)) | (total < 0),
+    }
     if require_target:
-        mask = mask | ~df["Churn"].isin(["Yes", "No"])
-    if "TotalCharges" in df.columns:
-        total = pd.to_numeric(df["TotalCharges"], errors="coerce")
-        mask = mask | (total.notna() & ~np.isfinite(total)) | (total < 0)
-    return mask
+        reasons["invalid_churn_label"] = ~df["Churn"].isin(["Yes", "No"])
+    return reasons
 
 
 def validate_data(
@@ -72,7 +64,10 @@ def validate_data(
         report["totalcharges_coerced_nulls"] = int(df["TotalCharges"].isna().sum())
 
     # 3. Split quarantine (structural) vs cleanable
-    qmask = _quarantine_mask(df, require_target=require_target)
+    reasons = _structural_reasons(df, require_target, missing_cols)
+    qmask = pd.Series(False, index=df.index)
+    for mask in reasons.values():
+        qmask |= mask
     quarantine_df = df[qmask].copy()
     clean_df = df[~qmask].copy()
     # Exact duplicate rows are harmless; conflicting records for one ID are
@@ -87,6 +82,8 @@ def validate_data(
             clean_df = clean_df[~conflict].copy()
     report["n_conflicting_ids"] = int(len(quarantine_df) - int(qmask.sum()))
     report["n_quarantined"] = int(len(quarantine_df))
+    report["quarantine_reasons"] = {reason: int(mask.sum()) for reason, mask in reasons.items()}
+    report["quarantine_reasons"]["conflicting_customer_id"] = report["n_conflicting_ids"]
 
     # 5. Typed imputation on clean (no ffill)
     if "TotalCharges" in clean_df.columns:
