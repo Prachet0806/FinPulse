@@ -136,11 +136,11 @@ try:
 
     # ---------- EXECUTIVE METRICS ----------
 
-    # Global (unfiltered) metrics straight from the pipeline — now actually used
+    global_roi = f"{roi:.0%}" if roi != float("inf") else "∞"
     st.caption(
-        f"Global scenario gross net: ${impact.get('net_benefit', 0):,.0f} | "
-        f"Scenario risk-adjusted net: ${impact.get('net_risk_adjusted', 0):,.0f} | "
-        f"Scenario gross ROI: {roi if roi != float('inf') else 'inf'}"
+        rf"Global scenario gross net: \${impact.get('net_benefit', 0):,.0f} | "
+        rf"Scenario risk-adjusted net: \${impact.get('net_risk_adjusted', 0):,.0f} | "
+        f"Scenario ROI before risk penalties: {global_roi}"
     )
     with st.expander("Global strategy breakdown"):
         st.dataframe(breakdown, width="stretch")
@@ -158,9 +158,10 @@ try:
 
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("Scenario Risk-Adjusted Net", f"${f_net_benefit:,.0f}")
-    col2.metric("Scenario Risk-Adjusted ROI", f"{f_roi:.2f}x" if f_roi is not None else "N/A")
+    col2.metric("Risk-Adjusted Net ROI", f"{f_roi:.0%}" if f_roi is not None else "N/A")
     col3.metric("Total Strategy Cost", f"${f_total_cost:,.0f}")
     col4.metric("Customers Targeted", f"{len(filtered_df[filtered_df['recommended_strategy'] != 'no_action']):,}")
+    st.caption("Risk-adjusted net ROI divides risk-adjusted net benefit by strategy cost. 0% is break-even.")
 
     st.markdown("---")
 

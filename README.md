@@ -15,13 +15,13 @@ The Telco proxy holdout contains 1,409 customers, including 374 churners. Precis
 | Logistic regression | 0.840 | 0.621 | 0.652 | 0.500 | 0.139 |
 | Random Forest | 0.841 | 0.647 | 0.548 | 0.743 | 0.153 |
 
-The Random Forest had higher average precision and recall than logistic regression. Logistic regression had higher precision and a lower Brier score. In 30 sampled cohorts of 200 customers, greedy allocation delivered 22.87% less risk-adjusted scenario value on average than exact allocation.
+The Random Forest had higher average precision and recall than logistic regression. Logistic regression had higher precision and a lower Brier score. Across the same 30 cohorts of 200 customers, greedy's mean gap from exact allocation was 22.87% with a $15,000 budget and 7.64% with a $250 budget. The $250 cap bound in every cohort.
 
 See the [results and calibration plot](docs/results.md) and the [model card](docs/model-card.md). Run `python scripts/report_metrics.py` from the repository root to regenerate the results.
 
-![Earlier FinPulse dashboard showing simulated retention metrics, customer segments, and strategy allocation](docs/images/dashboard_main.png)
+![FinPulse holdout dashboard showing 46% risk-adjusted net ROI and explaining that 0% is break-even](docs/images/dashboard_main.jpg)
 
-*Earlier demo dashboard capture. The figures shown are scenario estimates from that version.*
+*Dashboard overview for the Telco proxy holdout. The figures are scenario estimates.*
 
 ## Current workflow
 

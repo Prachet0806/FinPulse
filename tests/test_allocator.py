@@ -79,6 +79,10 @@ def test_exact_allocator_beats_density_greedy_when_budget_blocks_larger_gain(mon
     assert exact["total_net_value"] == 100.0
     assert exact["method"] == "exact"
     assert chosen.loc[1, "recommended_strategy"] == "fee_waiver"
+    for method in ("exact", "greedy"):
+        _, expanded = allocate_portfolio(df, nets, costs, method=method, budget=150)
+        assert expanded["total_cost"] == 150.0
+        assert expanded["total_net_value"] == 160.0
 
 
 def test_auto_allocator_solves_exact_at_cohort_cutoff():

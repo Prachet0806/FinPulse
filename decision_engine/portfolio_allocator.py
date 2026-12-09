@@ -55,13 +55,13 @@ def _exact_selection(candidates: pd.DataFrame, total_customers: int, budget: flo
 
 def allocate_portfolio(
     df: pd.DataFrame, strategy_net_values: dict, strategy_costs: dict,
-    *, method: str = "auto",
+    *, method: str = "auto", budget: float | None = None,
 ):
     """
     Budgeted allocation with exact small-cohort and greedy large-cohort modes.
 
-    Fail-closed: MONTHLY_BUDGET <= 0 blocks even zero-cost strategies
-    (all no_action). Returns (df, allocation_summary).
+    The budget defaults to MONTHLY_BUDGET. A non-positive budget blocks even
+    zero-cost strategies (all no_action). Returns (df, allocation_summary).
 
     Uses an exact integer solver for cohorts up to 200 customers; larger
     cohorts use the documented greedy approximation.
@@ -80,9 +80,10 @@ def allocate_portfolio(
             k: pd.Series(v.values, index=df.index) for k, v in strategy_costs.items()
         }
 
-    budget_remaining = _settings.MONTHLY_BUDGET
-    if math.isnan(float(budget_remaining)):
-        raise ValueError("MONTHLY_BUDGET must be a valid number")
+    budget_limit = float(_settings.MONTHLY_BUDGET if budget is None else budget)
+    if math.isnan(budget_limit):
+        raise ValueError("Allocation budget must be a valid number")
+    budget_remaining = budget_limit
     if budget_remaining <= 0:
         logger.warning("Zero/non-positive budget; all customers -> no_action")
         df["recommended_strategy"] = "no_action"
@@ -196,7 +197,7 @@ def allocate_portfolio(
         assigned_customers.add(idx)
 
     assigned_counts["no_action"] = int(total_customers - len(assigned_customers))
-    if total_cost > _settings.MONTHLY_BUDGET + EPS:
+    if total_cost > budget_limit + EPS:
         raise RuntimeError("Allocator overspent budget")
     summary = {
         "total_net_value": round(float(total_net), 2),

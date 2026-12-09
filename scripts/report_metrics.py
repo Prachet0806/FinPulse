@@ -46,6 +46,7 @@ from matplotlib import pyplot as plt
 THRESHOLD = 0.5
 COHORT_SIZES = (180, 200, 220)
 REPEATS = 30
+TIGHT_BUDGET = 250
 METRICS_HEADER = "ROC-AUC | PR-AUC (AP) | Precision | Recall | Brier"
 REASON_LABELS = {
     "missing_required_columns": "Missing required columns",
@@ -120,33 +121,47 @@ def benchmark_allocators(scored):
     for size in COHORT_SIZES:
         if size > len(scored):
             continue
-        gaps = []
-        relative = []
-        max_cost = 0.0
+        inputs = []
         for _ in range(REPEATS):
             cohort = scored.iloc[rng.choice(len(scored), size=size, replace=False)]
             cohort_values = {name: values.loc[cohort.index] for name, values in net_values.items()}
             cohort_costs = {name: values.loc[cohort.index] for name, values in costs.items()}
-            _, exact = allocate_portfolio(cohort, cohort_values, cohort_costs, method="exact")
-            _, greedy = allocate_portfolio(cohort, cohort_values, cohort_costs, method="greedy")
-            max_cost = max(max_cost, exact["total_cost"], greedy["total_cost"])
+            inputs.append((cohort, cohort_values, cohort_costs))
+
+        reference = None
+        for budget in (MONTHLY_BUDGET, TIGHT_BUDGET):
+            exact = pd.DataFrame([
+                allocate_portfolio(*cohort_input, method="exact", budget=budget)[1]
+                for cohort_input in inputs
+            ])
+            greedy = pd.DataFrame([
+                allocate_portfolio(*cohort_input, method="greedy", budget=budget)[1]
+                for cohort_input in inputs
+            ])
             optimum = exact["total_net_value"]
-            gap = round(optimum - greedy["total_net_value"], 2)
-            if gap < 0:
-                raise RuntimeError(f"Greedy exceeded exact on a cohort of {size}: {gap}")
-            gaps.append(gap)
-            if optimum > 0:
-                relative.append(100 * gap / optimum)
-        relative_cells = (
-            f"{np.mean(relative):.2f}% | {np.median(relative):.2f}% | "
-            f"{np.percentile(relative, 95):.2f}% | {max(relative):.2f}%"
-            if relative else "— | — | — | —"
-        )
-        row = (
-            f"| {size} | {REPEATS} | {sum(gap > 0 for gap in gaps)} | {len(relative)} | "
-            f"{relative_cells} | ${np.mean(gaps):,.2f} | ${max(gaps):,.2f} | ${max_cost:,.2f} |"
-        )
-        yield row, max_cost
+            gaps = (optimum - greedy["total_net_value"]).round(2)
+            if gaps.lt(0).any():
+                raise RuntimeError(f"Greedy exceeded exact for {size} customers at ${budget:,.0f}")
+            positive = optimum.gt(0)
+            relative = 100 * gaps[positive] / optimum[positive]
+            relative_cells = (
+                f"{relative.mean():.2f}% | {relative.median():.2f}% | "
+                f"{relative.quantile(0.95):.2f}% | {relative.max():.2f}%"
+                if len(relative) else "— | — | — | —"
+            )
+            gap_row = (
+                f"| {size} | ${budget:,.0f} | {REPEATS} | {gaps.gt(0).sum()} | {len(relative)} | "
+                f"{relative_cells} | ${gaps.mean():,.2f} | ${gaps.max():,.2f} |"
+            )
+            value_lost = "—" if reference is None else f"{optimum.lt(reference).sum()}/{REPEATS}"
+            max_cost = max(exact["total_cost"].max(), greedy["total_cost"].max())
+            budget_row = (
+                f"| {size} | ${budget:,.0f} | {exact['total_cost'].eq(budget).sum()}/{REPEATS} | "
+                f"{greedy['total_cost'].eq(budget).sum()}/{REPEATS} | {value_lost} | ${max_cost:,.2f} |"
+            )
+            yield gap_row, budget_row
+            if reference is None:
+                reference = optimum
 
 
 def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, output_dir):
@@ -269,8 +284,9 @@ def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, out
         "## Allocation benchmark",
         "",
         f"The benchmark draws {REPEATS} cohorts at each size from the scored holdout, without "
-        "replacement within a cohort. Cohorts can overlap. Exact and greedy receive identical "
-        f"eligible scenario values, costs, caps, and the configured ${MONTHLY_BUDGET:,.0f} budget. "
+        "replacement within a cohort. Cohorts can overlap. The original seed and sampling order "
+        f"are reused. Each cohort runs with the configured ${MONTHLY_BUDGET:,.0f} budget and a "
+        f"${TIGHT_BUDGET:,.0f} stress-test budget, with identical eligible scenario values, costs, and caps. "
         "The benchmark forces both modes on both sides of the 200-customer automatic cutoff. "
         "Explicit exact runs request zero relative solver gap and fail the report if the solver "
         "cannot complete within its 10-second limit.",
@@ -279,20 +295,27 @@ def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, out
         "exact objective and exclude zero-objective cohorts. The objective is risk-adjusted "
         "scenario value, reported in simulated dollars.",
         "",
-        "| Customers | Cohorts | Exact wins | Positive exact objective | Mean gap | Median gap | "
-        "P95 gap | Max gap | Mean gap ($) | Max gap ($) | Max spend (either mode) |",
+        "| Customers | Budget | Cohorts | Exact wins | Positive exact objective | Mean gap | Median gap | "
+        "P95 gap | Max gap | Mean gap ($) | Max gap ($) |",
         "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     benchmark = list(benchmark_allocators(scored))
     if benchmark:
-        lines.extend(row for row, _ in benchmark)
-        max_cost = max(cost for _, cost in benchmark)
-        if max_cost < MONTHLY_BUDGET:
-            lines += [
-                "",
-                f"The highest spend was ${max_cost:,.2f} against the ${MONTHLY_BUDGET:,.2f} budget. "
-                "The gaps describe this scenario with substantial budget headroom.",
-            ]
+        lines.extend(gap_row for gap_row, _ in benchmark)
+        lines += [
+            "",
+            "### How often the budget binds",
+            "",
+            f"Full spend counts runs where spend equals the budget. The last count checks whether the "
+            f"${TIGHT_BUDGET:,.0f} budget actually reduces the exact objective relative to the paired "
+            f"${MONTHLY_BUDGET:,.0f} run. A reduced objective can also occur with unused budget because "
+            "actions have discrete costs.",
+            "",
+            "| Customers | Budget | Exact spends full budget | Greedy spends full budget | "
+            "Exact objective reduced vs. reference | Max spend (either mode) |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        lines.extend(budget_row for _, budget_row in benchmark)
     else:
         lines[-2:] = [f"The holdout has fewer than {min(COHORT_SIZES)} rows for the benchmark."]
     lines += [

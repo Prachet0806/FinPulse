@@ -72,17 +72,31 @@ On the scored holdout, 0 CLV results were flagged and set to zero because of inv
 
 ## Allocation benchmark
 
-The benchmark draws 30 cohorts at each size from the scored holdout, without replacement within a cohort. Cohorts can overlap. Exact and greedy receive identical eligible scenario values, costs, caps, and the configured $15,000 budget. The benchmark forces both modes on both sides of the 200-customer automatic cutoff. Explicit exact runs request zero relative solver gap and fail the report if the solver cannot complete within its 10-second limit.
+The benchmark draws 30 cohorts at each size from the scored holdout, without replacement within a cohort. Cohorts can overlap. The original seed and sampling order are reused. Each cohort runs with the configured $15,000 budget and a $250 stress-test budget, with identical eligible scenario values, costs, and caps. The benchmark forces both modes on both sides of the 200-customer automatic cutoff. Explicit exact runs request zero relative solver gap and fail the report if the solver cannot complete within its 10-second limit.
 
 The gap is the exact objective minus the greedy objective. Relative gaps divide by the exact objective and exclude zero-objective cohorts. The objective is risk-adjusted scenario value, reported in simulated dollars.
 
-| Customers | Cohorts | Exact wins | Positive exact objective | Mean gap | Median gap | P95 gap | Max gap | Mean gap ($) | Max gap ($) | Max spend (either mode) |
+| Customers | Budget | Cohorts | Exact wins | Positive exact objective | Mean gap | Median gap | P95 gap | Max gap | Mean gap ($) | Max gap ($) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 180 | 30 | 30 | 30 | 25.11% | 23.81% | 40.96% | 46.33% | $136.39 | $328.55 | $900.00 |
-| 200 | 30 | 30 | 30 | 22.87% | 21.37% | 36.11% | 43.88% | $142.00 | $295.37 | $1,000.00 |
-| 220 | 30 | 30 | 30 | 24.60% | 23.60% | 37.24% | 39.81% | $160.31 | $286.21 | $1,100.00 |
+| 180 | $15,000 | 30 | 30 | 30 | 25.11% | 23.81% | 40.96% | 46.33% | $136.39 | $328.55 |
+| 180 | $250 | 30 | 30 | 30 | 9.48% | 7.84% | 18.21% | 21.10% | $24.46 | $59.74 |
+| 200 | $15,000 | 30 | 30 | 30 | 22.87% | 21.37% | 36.11% | 43.88% | $142.00 | $295.37 |
+| 200 | $250 | 30 | 29 | 30 | 7.64% | 8.06% | 15.08% | 17.04% | $20.73 | $56.95 |
+| 220 | $15,000 | 30 | 30 | 30 | 24.60% | 23.60% | 37.24% | 39.81% | $160.31 | $286.21 |
+| 220 | $250 | 30 | 28 | 30 | 7.86% | 6.72% | 19.20% | 19.56% | $21.83 | $56.43 |
 
-The highest spend was $1,100.00 against the $15,000.00 budget. The gaps describe this scenario with substantial budget headroom.
+### How often the budget binds
+
+Full spend counts runs where spend equals the budget. The last count checks whether the $250 budget actually reduces the exact objective relative to the paired $15,000 run. A reduced objective can also occur with unused budget because actions have discrete costs.
+
+| Customers | Budget | Exact spends full budget | Greedy spends full budget | Exact objective reduced vs. reference | Max spend (either mode) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 180 | $15,000 | 0/30 | 0/30 | — | $900.00 |
+| 180 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
+| 200 | $15,000 | 0/30 | 0/30 | — | $1,000.00 |
+| 200 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
+| 220 | $15,000 | 0/30 | 0/30 | — | $1,100.00 |
+| 220 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
 
 The measured gaps apply to the sampled proxy cohorts under the configured scenario.
 
