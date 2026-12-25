@@ -14,4 +14,6 @@ jobs:
       - run: pip install -r requirements.txt
       - run: pytest -q
       - run: pip install pip-audit
-      - run: pip-audit --local -s osv --timeout 5
+      # shortcut: CVE-2026-137940 (pillow ImageMath crash) has no fixed release and nothing here uses
+      # ImageMath. Remove the ignore when a pillow release newer than 13.0.0 fixes it.
+      - run: pip-audit --local -s osv --timeout 5 --ignore-vuln CVE-2026-137940
