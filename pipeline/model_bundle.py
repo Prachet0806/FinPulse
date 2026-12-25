@@ -28,7 +28,7 @@ from simulation.roi_calculator import compute_roi
 from simulation.strategy_breakdown import strategy_impact_breakdown
 
 logger = logging.getLogger(__name__)
-BUNDLE_VERSION = 2
+BUNDLE_VERSION = 3
 BUNDLE_PATH = Path(MODELS_DIR) / "finpulse_bundle.joblib"
 EVALUATION_PATH = Path(PROCESSED_DIR) / "evaluation.parquet"
 

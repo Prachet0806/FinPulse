@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 from streamlit.testing.v1 import AppTest
 from test_training_inference_workflow import _historical_rows
@@ -12,10 +13,15 @@ APP = str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py")
 @pytest.fixture(scope="module")
 def trained(tmp_path_factory):
     folder = tmp_path_factory.mktemp("trained")
+    # Uncertain churn and higher bills, so that some offers are worth making.
+    raw = _historical_rows(400)
+    raw["Churn"] = np.where(np.random.default_rng(5).random(len(raw)) < 0.2, "Yes", "No")
+    raw["MonthlyCharges"] *= 3
+    raw["TotalCharges"] = raw["MonthlyCharges"] * raw["tenure"]
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(model_bundle, "BUNDLE_PATH", folder / "bundle.joblib")
         patch.setattr(model_bundle, "EVALUATION_PATH", folder / "evaluation.parquet")
-        model_bundle.train_and_evaluate(_historical_rows())
+        model_bundle.train_and_evaluate(raw)
         yield
 
 
@@ -40,6 +46,19 @@ def test_login_blocks_wrong_tokens_and_accepts_non_ascii_ones(app):
     assert not app.exception and not app.error
     assert app.metric
     assert not app.text_input
+
+
+def test_what_if_replans_without_changing_the_headline(app):
+    _login(app, "clé")
+    before = {m.label: m.value for m in app.metric}
+    assert before["Keep the current plan"] == before["Replan for this effect"] == before["Net value"]
+
+    app.slider(key="effect").set_value(0).run()
+    after = {m.label: m.value for m in app.metric}
+    assert not app.error
+    assert after["Net value"] == before["Net value"]
+    assert after["Keep the current plan"].startswith("-$")
+    assert (after["Replan for this effect"], after["Offers after replanning"]) == ("$0", "0")
 
 
 def test_filters_reach_the_headline_and_handle_an_empty_view(app):

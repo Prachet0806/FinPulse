@@ -26,7 +26,8 @@ def test_simulator_reports_gross_and_risk_adjusted():
     assert impact["risk_penalty_total"] >= 0
 
 
-def test_simulator_total_matches_allocator_objective():
+@pytest.mark.parametrize("effect", [1.0, 0.7])
+def test_simulator_total_matches_allocator_objective(effect):
     rng = np.random.default_rng(3)
     df = pd.DataFrame({
         "churn_probability": rng.uniform(0, 1, 100),
@@ -34,10 +35,10 @@ def test_simulator_total_matches_allocator_objective():
         "account_tenure_months": 24,
         "tenure_segment_new": 0,
     })
-    chosen, summary = allocate_portfolio(df, *build_strategy_candidates(df))
+    chosen, summary = allocate_portfolio(df, *build_strategy_candidates(df, effect))
     # Every strategy must be exercised, or a drifted formula could go unnoticed.
     assert all(count > 0 for count in summary["assigned_counts"].values())
-    impact = simulate_impact(chosen)
+    impact = simulate_impact(chosen, effect)
     assert impact["total_strategy_cost"] == summary["total_cost"]
     assert impact["net_risk_adjusted"] == pytest.approx(summary["total_net_value"], abs=0.51)
 

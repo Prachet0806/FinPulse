@@ -236,7 +236,7 @@ def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, out
         f"| SeniorCitizen (raw) | Rows | Churners | Churn rate | {METRICS_HEADER} |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    if "SeniorCitizen" in bundle["feature_columns"]:
+    if "SeniorCitizen" in holdout:
         groups = holdout["SeniorCitizen"].astype("string").fillna("Missing")
         for group in sorted(groups.unique()):
             mask = groups.eq(group)
@@ -244,9 +244,10 @@ def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, out
             cells = metrics_cells(labels, predictions["Random Forest"][mask.to_numpy(dtype=bool)])
             lines.append(f"| {group} | {len(labels):,} | {labels.sum():,} | {labels.mean():.1%} | {cells} |")
     else:
-        lines[-2:] = ["The fitted Random Forest feature schema excludes `SeniorCitizen`."]
+        lines[-2:] = ["The input has no `SeniorCitizen` column."]
     lines += [
         "",
+        "`SeniorCitizen` is not a model input. The table checks whether results still differ by group. "
         "Group estimates use the same 0.50 threshold. They describe this proxy split and "
         "carry different sample sizes and churn prevalence.",
         "",

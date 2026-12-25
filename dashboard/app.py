@@ -19,6 +19,7 @@ sys.path.append(str(ROOT_DIR))
 
 from configs.settings import ANNUAL_DISCOUNT_RATE, FINTECH_SCALE, MONTHLY_BUDGET, setup_logging
 from decision_engine.optimizer import build_strategy_candidates
+from decision_engine.portfolio_allocator import allocate_portfolio
 from decision_engine.strategy_library import STRATEGIES
 from pipeline.model_bundle import EVALUATION_PATH, load_bundle
 from simulation.impact_simulator import simulate_impact
@@ -257,6 +258,52 @@ def show_segments(rows):
     })
 
 
+@st.cache_data(max_entries=100, show_spinner=False)
+def replan(run_id, effect, _df):
+    """Best plan when every offer works effect times as well as assumed. Cached per model run."""
+    plan, _ = allocate_portfolio(_df, *build_strategy_candidates(_df, effect))
+    return simulate_impact(plan, effect)["net_risk_adjusted"], int((plan["recommended_strategy"] != "no_action").sum())
+
+
+def show_what_if(df, metadata):
+    st.subheader("What if offers work less well than assumed?")
+    st.caption(f"Covers all {len(df):,} test customers. The filters above do not change this page.")
+    effect = st.slider("How well offers really work, compared with the assumption", 0, 100, 100, step=10,
+                       format="%d%%", key="effect") / 100
+
+    base = simulate_impact(df)
+    # Gain scales with the effect while cost and penalty stay, so break-even is a ratio.
+    fixed = base["total_strategy_cost"] + base["risk_penalty_total"]
+    gain = base["total_retention_gain"]
+    keep = simulate_impact(df, effect)["net_risk_adjusted"]
+    best, targeted = replan(metadata["run_id"], effect, df)
+
+    current, replanned, reach, even = st.columns(4)
+    current.metric("Keep the current plan", money(keep), border=True)
+    replanned.metric("Replan for this effect", money(best), border=True,
+                     help="The best plan if this effect were known in advance.")
+    reach.metric("Offers after replanning", f"{targeted:,}", border=True)
+    even.metric("Current plan breaks even at", f"{fixed / gain:.0%}" if gain else "N/A", border=True,
+                help="Below this share of the assumed effect, the current plan loses money.")
+
+    levels = [step / 10 for step in range(11)]
+    curve = pd.DataFrame([
+        {"effect": level, "Keep the current plan": simulate_impact(df, level)["net_risk_adjusted"],
+         "Replan": replan(metadata["run_id"], level, df)[0]}
+        for level in levels
+    ])
+    fig = px.line(curve.melt("effect", var_name="plan", value_name="net"), x="effect", y="net", color="plan",
+                  labels={"effect": "Offer effect compared with the assumption", "net": "Net value", "plan": ""})
+    fig.update_traces(line_width=2, hovertemplate="%{fullData.name}: %{y:$,.0f}<extra></extra>")
+    fig.add_vline(x=effect, line_width=1.5, line_dash="dash", line_color="#9c9c9c")
+    fig.update_layout(height=380, hovermode="x unified", margin=dict(t=30, b=10, l=10, r=10),
+                      xaxis_tickformat=".0%", yaxis_tickformat="$,.0f",
+                      legend=dict(orientation="h", y=1.1, x=0))
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    st.caption("This weakens every offer by the same amount. In reality offers would differ, "
+               "and only a trial with a comparison group can show by how much.")
+
+
 def show_model(df, metadata):
     metrics = metadata["metrics"]
     st.subheader("How good are the risk scores?")
@@ -309,13 +356,16 @@ try:
         st.info("No customers match these filters. Lower the minimum risk or pick another segment or offer.")
         st.stop()
     show_headline(rows)
-    offers, customers, segments, model = st.tabs(["Offers", "Customers", "Segments", "Model and rules"])
+    offers, customers, segments, what_if, model = st.tabs(
+        ["Offers", "Customers", "Segments", "What if", "Model and rules"])
     with offers:
         show_offers(rows)
     with customers:
         show_customers(rows)
     with segments:
         show_segments(rows)
+    with what_if:
+        show_what_if(df, metadata)
     with model:
         show_model(df, metadata)
 except Exception:

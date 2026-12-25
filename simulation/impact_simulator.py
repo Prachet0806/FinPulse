@@ -12,14 +12,15 @@ from decision_engine.strategy_library import STRATEGIES
 logger = logging.getLogger(__name__)
 
 
-def simulate_impact(df: pd.DataFrame):
+def simulate_impact(df: pd.DataFrame, effect_scale: float = 1.0):
     """
     Estimate financial impact of recommended strategies (no in-place mutation).
 
     Reports both gross gain and risk-adjusted net so the dashboard can
     switch to the risk-adjusted view. Unknown strategies / NaN churn / NaN
     CLV are quarantined (warned) and excluded from totals instead of being
-    silently undercounted via skipna.
+    silently undercounted via skipna. effect_scale multiplies every assumed
+    effectiveness, for what-if analysis.
     """
     work = df.copy()
     logger.info("Running vectorized business impact simulation...")
@@ -67,7 +68,7 @@ def simulate_impact(df: pd.DataFrame):
         }
 
     # Create a mapping of strategy names to their effectiveness and cost
-    eff_map = {s: p["effectiveness"] for s, p in STRATEGIES.items()}
+    eff_map = {s: p["effectiveness"] * effect_scale for s, p in STRATEGIES.items()}
     cost_map = {s: p["cost"] for s, p in STRATEGIES.items()}
 
     effectiveness = good["recommended_strategy"].map(eff_map)

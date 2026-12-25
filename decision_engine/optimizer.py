@@ -13,8 +13,11 @@ from decision_engine.strategy_library import STRATEGIES
 logger = logging.getLogger(__name__)
 
 
-def build_strategy_candidates(df: pd.DataFrame) -> tuple[dict, dict]:
-    """Calculate eligible risk-adjusted scenario values and costs for the allocator."""
+def build_strategy_candidates(df: pd.DataFrame, effect_scale: float = 1.0) -> tuple[dict, dict]:
+    """Calculate eligible risk-adjusted scenario values and costs for the allocator.
+
+    effect_scale multiplies every assumed effectiveness, for what-if analysis.
+    """
     strategy_net_values = {}
     strategy_costs = {}
 
@@ -40,7 +43,7 @@ def build_strategy_candidates(df: pd.DataFrame) -> tuple[dict, dict]:
             continue
 
         cost = params["cost"]
-        effectiveness = params["effectiveness"]
+        effectiveness = params["effectiveness"] * effect_scale
 
         # 1. Base Expected Value = Gain - Cost
         base_net_value = (churn_gain * clv_gain * effectiveness) - cost

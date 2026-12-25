@@ -57,6 +57,21 @@ def test_inference_rejects_a_missing_trained_column():
         score_new_customers(new, bundle)
 
 
+def test_age_is_never_used_and_service_columns_are():
+    raw = _historical_rows()
+    raw["SeniorCitizen"] = np.arange(len(raw)) % 2
+    raw["TechSupport"] = np.where(np.arange(len(raw)) % 3, "Yes", "No")
+    bundle, _, _ = train_and_evaluate(raw, publish=False)
+    assert "SeniorCitizen" not in bundle["feature_columns"]
+    assert {"priority_support_Yes", "priority_support_No"} <= set(bundle["feature_columns"])
+
+    new = raw.iloc[:4].drop(columns="Churn")
+    flipped = new.assign(SeniorCitizen=1 - new["SeniorCitizen"])
+    absent = new.drop(columns="SeniorCitizen")
+    scores = [score_new_customers(f, bundle)[0][0]["churn_probability"].tolist() for f in (new, flipped, absent)]
+    assert scores[0] == scores[1] == scores[2]
+
+
 def test_churn_probabilities_are_not_inflated_by_class_imbalance():
     raw = _historical_rows(400)
     rng = np.random.default_rng(5)

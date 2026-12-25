@@ -12,14 +12,14 @@ The Telco proxy holdout contains 1,409 customers, including 374 churners. Precis
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Majority class (training prevalence) | 0.500 | 0.265 | 0.000 | 0.000 | 0.195 |
 | Tenure only | 0.730 | 0.428 | 0.000 | 0.000 | 0.169 |
-| Logistic regression | 0.839 | 0.621 | 0.653 | 0.503 | 0.139 |
-| Random Forest | 0.842 | 0.645 | 0.661 | 0.511 | 0.137 |
+| Logistic regression | 0.842 | 0.636 | 0.653 | 0.529 | 0.138 |
+| Random Forest | 0.839 | 0.651 | 0.641 | 0.505 | 0.138 |
 
-The Random Forest had higher average precision than logistic regression; the two were close on the other metrics. It is trained without class weights because its probabilities are multiplied into money. Across the same 30 cohorts of 200 customers, greedy's mean gap from exact allocation was 9.38% with a $15,000 budget and 2.52% with a $250 budget. The $250 cap bound in every cohort.
+The Random Forest had higher average precision than logistic regression; the two were close on the other metrics. It is trained without class weights because its probabilities are multiplied into money. Across the same 30 cohorts of 200 customers, greedy's mean gap from exact allocation was 8.00% with a $15,000 budget and 1.50% with a $250 budget. The $250 cap bound in every cohort.
 
 See the [results and calibration plot](docs/results.md) and the [model card](docs/model-card.md). Run `python scripts/report_metrics.py` from the repository root to regenerate the results.
 
-![FinPulse dashboard showing $21,858 net value, a 217% return on spend, net value by offer, and which customers get an offer](docs/images/dashboard_main.jpg)
+![FinPulse dashboard showing $22,582 net value, a 229% return on spend, net value by offer, and which customers get an offer](docs/images/dashboard_main.jpg)
 
 *Dashboard overview for the Telco proxy holdout. The figures are scenario estimates.*
 
@@ -49,7 +49,7 @@ To score new customers after training:
 python scripts/score_customers.py --data-path path/to/unlabeled.csv
 ```
 
-Inference requires the same four non-target fields plus every other column the model was trained on; for the bundled data these are `Contract`, `PaymentMethod`, `InternetService`, and `SeniorCitizen`. A missing one is an error. `--checkpoint-dir PATH` optionally writes the scored cohort as Parquet. The default full pipeline API mode is inference; training must be requested with `mode="train"`.
+Inference requires the same four non-target fields plus every other column the model was trained on; for the bundled data these are the contract, payment, billing, and service columns. A missing one is an error that names it. Age (`SeniorCitizen`) and other demographic fields are not used. `--checkpoint-dir PATH` optionally writes the scored cohort as Parquet. The default full pipeline API mode is inference; training must be requested with `mode="train"`.
 
 To open the holdout dashboard, set a secret access token and then start Streamlit:
 
@@ -62,7 +62,7 @@ The application checks a shared token before showing customer-level records. A r
 
 ## Economic interpretation
 
-`total_retention_gain = churn_probability × estimated_clv × assumed_effectiveness` is a scenario calculation, not an experimentally measured treatment effect. `net_benefit` subtracts assumed strategy cost; `net_risk_adjusted` additionally subtracts the configured risk penalty. CLV is computed per month: `churn_probability` is read as a monthly churn chance and the 10% annual discount rate is converted to a monthly rate. The proxy data do not establish that horizon. The dashboard names these as scenario estimates and exposes the assumptions. Prediction horizon, treatment effectiveness, cost of capital, and real-world calibration require representative dated data and outcome measurement before production use.
+`total_retention_gain = churn_probability × estimated_clv × assumed_effectiveness` is a scenario calculation, not an experimentally measured treatment effect. `net_benefit` subtracts assumed strategy cost; `net_risk_adjusted` additionally subtracts the configured risk penalty. CLV is computed per month: `churn_probability` is read as a monthly churn chance and the 10% annual discount rate is converted to a monthly rate. The proxy data do not establish that horizon. The dashboard names these as scenario estimates and exposes the assumptions. The **What if** tab shows how the plan holds up when offers work less well than assumed, and where it breaks even. Prediction horizon, treatment effectiveness, cost of capital, and real-world calibration require representative dated data and outcome measurement before production use.
 
 The bundled data are cross-sectional, so the 20% stratified holdout provides offline proxy evidence only. It does not establish temporal performance or deployment readiness.
 

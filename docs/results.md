@@ -17,8 +17,8 @@ All models use the same untouched holdout and a fixed churn threshold of `p ≥ 
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Majority class (training prevalence) | 0.500 | 0.265 | 0.000 | 0.000 | 0.195 |
 | Tenure only | 0.730 | 0.428 | 0.000 | 0.000 | 0.169 |
-| Logistic regression | 0.839 | 0.621 | 0.653 | 0.503 | 0.139 |
-| Random Forest | 0.842 | 0.645 | 0.661 | 0.511 | 0.137 |
+| Logistic regression | 0.842 | 0.636 | 0.653 | 0.529 | 0.138 |
+| Random Forest | 0.839 | 0.651 | 0.641 | 0.505 | 0.138 |
 
 - **Majority class.** Every row receives the training churn prevalence (26.5%), so the 0.50 threshold gives the majority label on this dataset.
 - **Tenure only.** Scores are the training churn rate in the tenure buckets ending at 12, 24, 48, 72 months, plus an open-ended last bucket. An empty bucket uses the overall training churn rate.
@@ -35,10 +35,10 @@ The upper panel compares mean predicted probability and observed churn in nonemp
 
 | SeniorCitizen (raw) | Rows | Churners | Churn rate | ROC-AUC | PR-AUC (AP) | Precision | Recall | Brier |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | 1,187 | 276 | 23.3% | 0.839 | 0.611 | 0.638 | 0.478 | 0.129 |
-| 1 | 222 | 98 | 44.1% | 0.803 | 0.727 | 0.720 | 0.602 | 0.183 |
+| 0 | 1,187 | 276 | 23.3% | 0.840 | 0.623 | 0.631 | 0.496 | 0.127 |
+| 1 | 222 | 98 | 44.1% | 0.775 | 0.720 | 0.667 | 0.531 | 0.191 |
 
-Group estimates use the same 0.50 threshold. They describe this proxy split and carry different sample sizes and churn prevalence.
+`SeniorCitizen` is not a model input. The table checks whether results still differ by group. Group estimates use the same 0.50 threshold. They describe this proxy split and carry different sample sizes and churn prevalence.
 
 ## Segmentation
 
@@ -78,12 +78,12 @@ The gap is the exact objective minus the greedy objective. Relative gaps divide 
 
 | Customers | Budget | Cohorts | Exact wins | Positive exact objective | Mean gap | Median gap | P95 gap | Max gap | Mean gap ($) | Max gap ($) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 180 | $15,000 | 30 | 30 | 30 | 9.04% | 9.06% | 11.47% | 11.86% | $248.09 | $321.71 |
-| 180 | $250 | 30 | 30 | 30 | 2.87% | 2.85% | 4.67% | 5.01% | $56.65 | $98.57 |
-| 200 | $15,000 | 30 | 30 | 30 | 9.38% | 9.32% | 12.50% | 13.82% | $291.87 | $388.53 |
-| 200 | $250 | 30 | 30 | 30 | 2.52% | 2.44% | 4.86% | 5.19% | $54.29 | $98.90 |
-| 220 | $15,000 | 30 | 30 | 30 | 9.00% | 9.14% | 11.44% | 12.47% | $303.65 | $359.77 |
-| 220 | $250 | 30 | 30 | 30 | 2.28% | 2.04% | 4.54% | 5.19% | $53.08 | $102.07 |
+| 180 | $15,000 | 30 | 30 | 30 | 7.41% | 7.16% | 10.28% | 10.56% | $209.40 | $288.94 |
+| 180 | $250 | 30 | 30 | 30 | 1.59% | 1.58% | 2.89% | 3.42% | $31.98 | $68.65 |
+| 200 | $15,000 | 30 | 30 | 30 | 8.00% | 7.97% | 10.34% | 12.46% | $257.96 | $318.54 |
+| 200 | $250 | 30 | 30 | 30 | 1.50% | 1.39% | 3.11% | 3.78% | $32.91 | $80.69 |
+| 220 | $15,000 | 30 | 30 | 30 | 7.70% | 7.27% | 10.34% | 11.41% | $266.40 | $376.37 |
+| 220 | $250 | 30 | 30 | 30 | 1.30% | 0.99% | 2.54% | 4.50% | $30.50 | $94.72 |
 
 ### How often the budget binds
 
@@ -93,9 +93,9 @@ Full spend counts runs where spend equals the budget. The last count checks whet
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 180 | $15,000 | 0/30 | 0/30 | — | $2,000.00 |
 | 180 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
-| 200 | $15,000 | 0/30 | 0/30 | — | $2,200.00 |
+| 200 | $15,000 | 0/30 | 0/30 | — | $2,300.00 |
 | 200 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
-| 220 | $15,000 | 0/30 | 0/30 | — | $2,200.00 |
+| 220 | $15,000 | 0/30 | 0/30 | — | $2,500.00 |
 | 220 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
 
 The measured gaps apply to the sampled proxy cohorts under the configured scenario.

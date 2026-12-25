@@ -30,7 +30,19 @@ _CATEGORICAL_COLS = [
     "payment_behavior",
     "primary_product",
     "tenure_segment",
+    "PhoneService",
+    "MultipleLines",
+    "fraud_protection",
+    "OnlineBackup",
+    "DeviceProtection",
+    "priority_support",
+    "StreamingTV",
+    "StreamingMovies",
+    "digital_adoption",
 ]
+
+# Never a model input: the score drives loan and credit offers.
+_SENSITIVE_COLS = ["SeniorCitizen"]
 
 
 def fintech_rename_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -114,7 +126,7 @@ class FeatureTransformer:
     def _base(self, raw: pd.DataFrame) -> pd.DataFrame:
         if self.total_median is None:
             raise ValueError("FeatureTransformer must be fitted before transform")
-        df = fintech_rename_columns(raw)
+        df = fintech_rename_columns(raw).drop(columns=_SENSITIVE_COLS, errors="ignore")
         total = pd.to_numeric(df["lifetime_value"], errors="coerce")
         df["is_totalcharges_missing"] = total.isna().astype(int)
         df["lifetime_value"] = total.fillna(self.total_median)
