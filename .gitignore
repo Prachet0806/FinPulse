@@ -10,7 +10,8 @@ models/
 *.joblib
 *.pkl
 pipeline_output.txt
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 .vscode/
 .cache/
 pytestdebug.log

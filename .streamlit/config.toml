@@ -1,0 +1,19 @@
+[client]
+toolbarMode = "minimal"
+
+# First two chart colors are a colorblind-checked pair in each mode.
+[theme.light]
+primaryColor = "#257de0"
+backgroundColor = "#f9f9f9"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#191919"
+borderColor = "#e7e7e7"
+chartCategoricalColors = ["#257de0", "#f47230"]
+
+[theme.dark]
+primaryColor = "#338ced"
+backgroundColor = "#0b0b0b"
+secondaryBackgroundColor = "#191919"
+textColor = "#efefef"
+borderColor = "#303030"
+chartCategoricalColors = ["#338ced", "#e76624"]

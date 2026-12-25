@@ -1,12 +1,14 @@
 # dashboard/app.py
 
-import logging
 import hmac
+import logging
+import math
 import os
 import sys
 import uuid
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -15,268 +17,307 @@ import streamlit as st
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT_DIR))
 
-from configs.settings import setup_logging
+from configs.settings import ANNUAL_DISCOUNT_RATE, FINTECH_SCALE, MONTHLY_BUDGET, setup_logging
+from decision_engine.optimizer import build_strategy_candidates
 from decision_engine.strategy_library import STRATEGIES
 from pipeline.model_bundle import EVALUATION_PATH, load_bundle
 from simulation.impact_simulator import simulate_impact
-from simulation.roi_calculator import compute_roi
-from simulation.strategy_breakdown import strategy_impact_breakdown
 
 setup_logging()
 logger = logging.getLogger(__name__)
 
-# ---------- PIPELINE RUNNER ----------
+NO_OFFER = "No offer"
+OFFER_NAMES = {
+    name: NO_OFFER if name == "no_action" else name.replace("_", " ").capitalize()
+    for name in STRATEGIES
+}
+REQUIRED_COLUMNS = {
+    "customerID", "segment_label", "churn_probability", "estimated_clv", "priority_score",
+    "recommended_strategy", "account_tenure_months", "monthly_spend", "Churn",
+}
 
-def run_pipeline():
+
+# ---------- DATA ----------
+
+def load_snapshot():
     bundle = load_bundle()
     if not EVALUATION_PATH.is_file():
         raise FileNotFoundError("Evaluation data missing. Run the training pipeline first.")
     df = pd.read_parquet(EVALUATION_PATH)
     if "model_run_id" not in df or not (df["model_run_id"] == bundle["metadata"]["run_id"]).all():
         raise ValueError("Evaluation data and model bundle versions differ")
-    impact = simulate_impact(df)
-    return df, impact, compute_roi(impact), strategy_impact_breakdown(df), bundle["metadata"]
-
-
-# ---------- PAGE CONFIG & STYLING ----------
-
-st.set_page_config(
-    page_title="FinPulse | AI Retention",
-    page_icon="💳",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
-dashboard_token = os.getenv("FINPULSE_DASHBOARD_TOKEN")
-if not dashboard_token:
-    st.error("Dashboard access is disabled. Configure FINPULSE_DASHBOARD_TOKEN.")
-    st.stop()
-with st.sidebar:
-    supplied_token = st.text_input("Access token", type="password")
-if not hmac.compare_digest(supplied_token.encode(), dashboard_token.encode()):
-    st.info("Enter the access token to view portfolio data.")
-    st.stop()
-
-# Custom CSS for an "Industry-Grade" aesthetic (sole unsafe_allow_html exception)
-st.markdown("""
-<style>
-    /* Main background and fonts */
-    .stApp {
-        background-color: #0E1117;
-        font-family: 'Inter', sans-serif;
-    }
-
-    /* Hide Streamlit components */
-    #MainMenu {visibility: hidden;}
-    footer {visibility: hidden;}
-
-    /* Metric Cards */
-    div[data-testid="metric-container"] {
-        background-color: #1E2127;
-        border: 1px solid #333842;
-        padding: 1.5rem;
-        border-radius: 0.5rem;
-        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
-    }
-
-    div[data-testid="metric-container"] > div {
-        color: #E2E8F0;
-    }
-</style>
-""", unsafe_allow_html=True)
-
-# ---------- UI STRUCTURING ----------
-
-try:
-    df, impact, roi, breakdown, metadata = run_pipeline()
-
-    # Schema guard (fail-closed: abort UI gracefully if contract broken)
-    required = {
-        "segment_label", "churn_probability", "estimated_clv",
-        "priority_score", "recommended_strategy", "customerID",
-    }
-    missing = required - set(df.columns)
+    missing = REQUIRED_COLUMNS - set(df.columns)
     if missing:
         raise ValueError(f"Pipeline output missing columns: {sorted(missing)}")
+    df["offer"] = df["recommended_strategy"].map(OFFER_NAMES)
+    df["segment"] = df["segment_label"].str.replace("_", " ")
+    return df, bundle["metadata"]
 
-    # Sidebar Filters
-    with st.sidebar:
-        # Local vendored logo (no remote fetch); falls back to text
-        logo = ROOT_DIR / "dashboard" / "assets" / "line-chart.png"
-        if logo.is_file():
-            st.image(str(logo), width=64)
-        else:
-            st.markdown("## 💳 FinPulse")
-        st.markdown("## FinPulse Settings")
-        st.markdown("---")
 
-        # Segment Filter
-        segments = ["All"] + list(df["segment_label"].unique())
-        selected_segment = st.selectbox("Customer Segment", segments)
+def money(value):
+    return f"{'-' if value < 0 else ''}${abs(value):,.0f}"
 
-        # Risk Filter
-        min_risk = st.slider("Minimum Churn Probability (%)", 0, 100, 0) / 100.0
 
-        st.markdown("---")
-        st.markdown("**Platform Status:** Evaluation snapshot loaded")
-        st.markdown(f"**Data Build:** `{len(df):,} records`")
-        st.markdown(f"**Model Run:** `{metadata['run_id'][:12]}`")
+# ---------- LOGIN ----------
 
-    # Apply Filters (mask chain, no intermediate copies)
+def require_login():
+    token = os.getenv("FINPULSE_DASHBOARD_TOKEN")
+    if not token:
+        st.error("Dashboard access is disabled. Configure FINPULSE_DASHBOARD_TOKEN.")
+        st.stop()
+    if st.session_state.get("unlocked"):
+        return
+    _, center, _ = st.columns([1, 1.2, 1])
+    with center, st.form("login"):
+        st.title("FinPulse")
+        supplied = st.text_input("Access token", type="password")
+        if st.form_submit_button("Open dashboard", type="primary", width="stretch"):
+            if hmac.compare_digest(supplied.encode(), token.encode()):
+                st.session_state["unlocked"] = True
+                st.rerun()
+            st.error("That token is not right. Check it and try again.")
+    st.stop()
+
+
+# ---------- PAGE SECTIONS ----------
+
+def show_header(df):
+    title, lock = st.columns([6, 1], vertical_alignment="center")
+    title.title("Retention plan")
+    lock.button("Lock", icon=":material/lock:", on_click=st.session_state.clear, width="stretch")
+    spent = simulate_impact(df)["total_strategy_cost"]
+    st.markdown(
+        rf"Offers for {len(df):,} test customers. The whole plan spends \{money(spent)} "
+        rf"of the \{money(MONTHLY_BUDGET)} monthly budget."
+    )
+    st.warning(
+        "Scenario estimates use unvalidated offer effects and proxy telecom data. "
+        "They are not measured retention gains.",
+        icon=":material/warning:",
+    )
+
+
+def show_filters(df):
+    segment_box, offer_box, risk_box = st.columns(3)
+    segment = segment_box.selectbox("Segment", ["All segments", *sorted(df["segment"].unique())])
+    offer = offer_box.selectbox("Offer", ["All customers", "Any offer", *OFFER_NAMES.values()])
+    min_risk = risk_box.slider("Minimum churn risk", 0, 100, 0, format="%d%%") / 100
+
     mask = df["churn_probability"] >= min_risk
-    if selected_segment != "All":
-        mask = mask & (df["segment_label"] == selected_segment)
-    filtered_df = df[mask]
+    if segment != "All segments":
+        mask &= df["segment"] == segment
+    if offer == "Any offer":
+        mask &= df["offer"] != NO_OFFER
+    elif offer != "All customers":
+        mask &= df["offer"] == offer
+    return df[mask]
 
-    # Main Header (native Streamlit, no unsafe HTML)
-    st.title("💳 FinPulse Intelligence")
-    st.subheader("Retention Strategy Scenario Explorer")
-    st.warning("Scenario estimates use unvalidated treatment effects and proxy data. They are not measured retention gains.")
-    st.caption("Random holdout evaluation on a Telco proxy; prediction horizon and real-world treatment effects are not established.")
 
-    # ---------- EXECUTIVE METRICS ----------
+def show_headline(rows):
+    impact = simulate_impact(rows)
+    net, cost = impact["net_risk_adjusted"], impact["total_strategy_cost"]
+    value, roi, spend, reach = st.columns(4)
+    value.metric("Net value", money(net), border=True,
+                 help="Estimated value kept, minus offer costs and the risk penalty.")
+    roi.metric("Return on spend", f"{net / cost:.0%}" if cost else "N/A", border=True,
+               help="Net value divided by offer cost. 0% is break-even.")
+    spend.metric("Offer cost", money(cost), border=True)
+    reach.metric("Customers with an offer", f"{(rows['offer'] != NO_OFFER).sum():,}", border=True,
+                 help=f"Out of {len(rows):,} customers in this view.")
 
-    global_roi = f"{roi:.0%}" if roi != float("inf") else "∞"
-    st.caption(
-        rf"Global scenario gross net: \${impact.get('net_benefit', 0):,.0f} | "
-        rf"Scenario risk-adjusted net: \${impact.get('net_risk_adjusted', 0):,.0f} | "
-        f"Scenario ROI before risk penalties: {global_roi}"
+
+def show_offers(rows):
+    with_offer = rows[rows["offer"] != NO_OFFER]
+    if with_offer.empty:
+        st.info("Nobody in this view gets an offer.")
+    else:
+        summary = pd.DataFrame([
+            {"offer": offer, "customers": len(group), "cost": impact["total_strategy_cost"],
+             "net": impact["net_risk_adjusted"]}
+            for offer, group in with_offer.groupby("offer")
+            for impact in [simulate_impact(group)]
+        ]).sort_values("net", ascending=False).round({"net": 0})
+        chart, table = st.columns(2, gap="large")
+        with chart:
+            st.subheader("Net value by offer")
+            fig = px.bar(summary, x="net", y="offer", text="net", labels={"net": "Net value", "offer": ""})
+            fig.update_traces(texttemplate="$%{x:,.0f}", textposition="outside", cliponaxis=False, width=0.3,
+                              hovertemplate="%{y}<br>$%{x:,.0f}<extra></extra>")
+            fig.update_layout(height=90 + 55 * len(summary), barcornerradius=4,
+                              margin=dict(t=10, b=10, l=10, r=70),
+                              xaxis=dict(visible=False), yaxis=dict(autorange="reversed"))
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        with table:
+            st.subheader("What each offer costs")
+            st.dataframe(summary, hide_index=True, width="stretch", column_config={
+                "offer": "Offer", "customers": "Customers",
+                "cost": st.column_config.NumberColumn("Cost", format="dollar", step=1),
+                "net": st.column_config.NumberColumn("Net value", format="dollar", step=1),
+            })
+
+    st.subheader("Who gets an offer")
+    st.caption("Each dot is a customer. Offers go where there is both risk and value to keep. "
+               "Customers almost sure to leave have little expected value left, so they rarely get one.")
+    points = rows.sample(5000, random_state=42) if len(rows) > 5000 else rows
+    points = points.assign(status=np.where(points["offer"] == NO_OFFER, NO_OFFER, "Gets an offer"))
+    fig = px.scatter(
+        points, x="churn_probability", y="estimated_clv", color="status", render_mode="webgl",
+        category_orders={"status": ["Gets an offer", NO_OFFER]},
+        custom_data=["customerID", "offer"], opacity=0.6,
+        labels={"churn_probability": "Churn risk", "estimated_clv": "Customer value", "status": ""},
     )
-    with st.expander("Global strategy breakdown"):
-        st.dataframe(breakdown, width="stretch")
-    with st.expander("Scenario assumptions"):
-        st.dataframe(
-            pd.DataFrame.from_dict(STRATEGIES, orient="index").reset_index(names="strategy"),
-            width="stretch",
-            hide_index=True,
-        )
+    fig.update_traces(marker_color="#9c9c9c", selector={"name": NO_OFFER})
+    fig.data = fig.data[::-1]  # draw offers on top of the grey dots
+    fig.update_traces(marker_size=8, hovertemplate=(
+        "<b>%{customdata[0]}</b><br>%{customdata[1]}<br>Churn risk %{x:.0%}<br>Value $%{y:,.0f}<extra></extra>"))
+    fig.update_layout(height=430, margin=dict(t=30, b=10, l=10, r=10), xaxis_tickformat=".0%",
+                      yaxis_tickprefix="$", legend=dict(orientation="h", y=1.08, x=0))
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
-    f_impact = simulate_impact(filtered_df)
-    f_total_cost = f_impact["total_strategy_cost"]
-    f_net_benefit = f_impact["net_risk_adjusted"]
-    f_roi = (f_net_benefit / f_total_cost) if f_total_cost else None
 
-    col1, col2, col3, col4 = st.columns(4)
-    col1.metric("Scenario Risk-Adjusted Net", f"${f_net_benefit:,.0f}")
-    col2.metric("Risk-Adjusted Net ROI", f"{f_roi:.0%}" if f_roi is not None else "N/A")
-    col3.metric("Total Strategy Cost", f"${f_total_cost:,.0f}")
-    col4.metric("Customers Targeted", f"{len(filtered_df[filtered_df['recommended_strategy'] != 'no_action']):,}")
-    st.caption("Risk-adjusted net ROI divides risk-adjusted net benefit by strategy cost. 0% is break-even.")
+def explain_offer(customer):
+    """Compare every offer for one customer, using the allocator's own values."""
+    values, _ = build_strategy_candidates(customer.to_frame().T.infer_objects())
+    options = pd.DataFrame([
+        {"offer": OFFER_NAMES[name], "net": series.iloc[0]}
+        for name, series in values.items() if name != "no_action"
+    ])
+    eligible = options[np.isfinite(options["net"])]
+    st.subheader(f"{customer['customerID']}: {customer['offer'].lower()}")
+    facts = st.columns(4)
+    facts[0].metric("Churn risk", f"{customer['churn_probability']:.0%}")
+    facts[1].metric("Customer value", money(customer["estimated_clv"]))
+    facts[2].metric("Monthly spend", money(customer["monthly_spend"]))
+    facts[3].metric("Months as customer", f"{customer['account_tenure_months']:,.0f}")
 
-    st.markdown("---")
+    if eligible.empty or eligible["net"].max() <= 0:
+        st.write("No offer is expected to bring in more than it costs for this customer.")
+    elif customer["offer"] == eligible.loc[eligible["net"].idxmax(), "offer"]:
+        st.write("This customer gets the offer with the highest net value for them.")
+    else:
+        st.write("A better offer exists for this customer, but places and budget are limited. "
+                 "They went where they add more to the whole plan.")
+    options["net"] = [money(v) if np.isfinite(v) else "Not eligible" for v in options["net"]]
+    st.dataframe(options, hide_index=True, width="content",
+                 column_config={"offer": "Offer", "net": "Net value for this customer"})
 
-    # ---------- VISUALIZATIONS ----------
 
-    c1, c2 = st.columns([1, 1])
-
-    with c1:
-        st.header("Portfolio Segments")
-        seg_counts = filtered_df["segment_label"].value_counts().reset_index()
-        seg_counts.columns = ["Segment", "Count"]
-
-        fig_donut = px.pie(
-            seg_counts,
-            names="Segment",
-            values="Count",
-            hole=0.6,
-            color_discrete_sequence=px.colors.qualitative.Pastel
-        )
-        fig_donut.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(color="#E2E8F0"),
-            showlegend=True,
-            legend=dict(orientation="h", yanchor="bottom", y=-0.2, xanchor="center", x=0.5),
-            margin=dict(t=20, b=20, l=20, r=20)
-        )
-        st.plotly_chart(fig_donut, width="stretch")
-
-    with c2:
-        st.header("Strategy Allocation")
-        strat_counts = filtered_df["recommended_strategy"].value_counts().reset_index()
-        strat_counts.columns = ["Strategy", "Count"]
-
-        fig_bar = px.bar(
-            strat_counts,
-            x="Count",
-            y="Strategy",
-            orientation='h',
-            color="Strategy",
-            color_discrete_sequence=px.colors.qualitative.Set2
-        )
-        fig_bar.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(color="#E2E8F0"),
-            showlegend=False,
-            xaxis=dict(showgrid=True, gridcolor="#333842"),
-            yaxis=dict(categoryorder="total ascending"),
-            margin=dict(t=20, b=20, l=20, r=20)
-        )
-        st.plotly_chart(fig_bar, width="stretch")
-
-    st.header("Risk vs. Value Matrix")
-
-    # Scatter plot (WebGL + downsample for large filtered views)
-    scatter_df = filtered_df
-    if len(scatter_df) > 5000:
-        scatter_df = scatter_df.sample(2000, random_state=42)
-    fig_scatter = px.scatter(
-        scatter_df,
-        x="churn_probability",
-        y="estimated_clv",
-        color="recommended_strategy",
-        size="priority_score",
-        hover_data=["customerID", "segment_label"],
-        opacity=0.7,
-        render_mode="webgl",
-        color_discrete_sequence=px.colors.qualitative.Set2
-    )
-    fig_scatter.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color="#E2E8F0"),
-        xaxis=dict(title="Churn Probability", tickformat=".0%", showgrid=True, gridcolor="#333842"),
-        yaxis=dict(title="Estimated CLV ($)", showgrid=True, gridcolor="#333842"),
-        legend_title="Strategy",
-        margin=dict(t=20, b=20, l=20, r=20)
-    )
-    st.plotly_chart(fig_scatter, width="stretch")
-
-    # ---------- DATA TABLE ----------
-
-    st.header("Scenario Targets")
-
-    display_df = filtered_df.sort_values("priority_score", ascending=False).head(100)[[
-        "customerID", "segment_label", "churn_probability", "estimated_clv", "priority_score", "recommended_strategy"
-    ]]
-
-    st.dataframe(
-        display_df,
+def show_customers(rows):
+    st.caption("Sorted by value at risk. Select a row to see why that customer got their offer. "
+               "Search and CSV download are in the table's top-right corner.")
+    table = rows.sort_values("priority_score", ascending=False)
+    event = st.dataframe(
+        table[["customerID", "segment", "churn_probability", "estimated_clv", "priority_score", "offer"]]
+        .round({"churn_probability": 3, "estimated_clv": 0, "priority_score": 0}),
+        hide_index=True, width="stretch", height=420, key="customers",
+        on_select="rerun", selection_mode="single-row",
         column_config={
-            "customerID": "Customer ID",
-            "segment_label": "Segment",
+            "customerID": "Customer", "segment": "Segment", "offer": "Offer",
             "churn_probability": st.column_config.ProgressColumn(
-                "Risk",
-                help="Probability of churning",
-                format="%.2f",
-                min_value=0,
-                max_value=1,
-            ),
-            "estimated_clv": st.column_config.NumberColumn(
-                "Est. CLV",
-                format="$%d",
-            ),
+                "Churn risk", format="percent", min_value=0, max_value=1),
+            "estimated_clv": st.column_config.NumberColumn("Customer value", format="dollar", step=1),
             "priority_score": st.column_config.NumberColumn(
-                "Priority Score",
-                format="%.2f"
-            ),
-            "recommended_strategy": "Action"
+                "Value at risk", format="dollar", step=1, help="Churn risk times customer value."),
         },
-        width="stretch",
-        hide_index=True
+    )
+    # The filters can shrink the table while an old row is still selected.
+    selected = [i for i in event.selection.rows if i < len(table)]
+    if selected:
+        explain_offer(table.iloc[selected[0]])
+
+
+def show_segments(rows):
+    profile = rows.assign(left=rows["Churn"].eq("Yes")).groupby("segment", as_index=False).agg(
+        customers=("customerID", "size"),
+        tenure=("account_tenure_months", "mean"),
+        spend=("monthly_spend", "mean"),
+        predicted=("churn_probability", "mean"),
+        actual=("left", "mean"),
+        at_risk=("priority_score", "sum"),
+    ).round({"tenure": 0, "spend": 0, "predicted": 3, "actual": 3, "at_risk": 0})
+    st.subheader("Predicted and actual churn")
+    st.caption("Bars of similar height mean the model's risk scores match what happened in that segment.")
+    bars = profile.rename(columns={"predicted": "Predicted", "actual": "Actual"}).melt(
+        id_vars="segment", value_vars=["Predicted", "Actual"], var_name="measure", value_name="rate")
+    fig = px.bar(bars, x="segment", y="rate", color="measure", barmode="group", text="rate",
+                 labels={"segment": "", "rate": "Churn", "measure": ""})
+    fig.update_traces(texttemplate="%{y:.0%}", textposition="outside", cliponaxis=False,
+                      hovertemplate="%{x}<br>%{fullData.name} %{y:.1%}<extra></extra>")
+    fig.update_layout(height=340, bargap=0.8, bargroupgap=0.06, barcornerradius=4,
+                      margin=dict(t=40, b=10, l=10, r=10), yaxis=dict(visible=False),
+                      legend=dict(orientation="h", y=1.15, x=0))
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    st.dataframe(profile, hide_index=True, width="stretch", column_config={
+        "segment": "Segment", "customers": "Customers",
+        "tenure": st.column_config.NumberColumn("Average months as customer", format="%.0f"),
+        "spend": st.column_config.NumberColumn("Average monthly spend", format="dollar", step=1),
+        "predicted": st.column_config.NumberColumn("Predicted churn", format="percent"),
+        "actual": st.column_config.NumberColumn("Actual churn", format="percent"),
+        "at_risk": st.column_config.NumberColumn("Value at risk", format="dollar", step=1),
+    })
+
+
+def show_model(df, metadata):
+    metrics = metadata["metrics"]
+    st.subheader("How good are the risk scores?")
+    st.caption(f"Measured on all {len(df):,} test customers. The filters above do not change this page.")
+    caught, right, ranking, error = st.columns(4)
+    caught.metric("Leavers caught", f"{metrics['recall']:.0%}", border=True,
+                  help="Share of customers who left that had a risk of 50% or more (recall).")
+    right.metric("Correct warnings", f"{metrics['precision']:.0%}", border=True,
+                 help="Share of customers with a risk of 50% or more who did leave (precision).")
+    ranking.metric("Ranking quality", f"{metrics['roc_auc']:.2f}", border=True,
+                   help="ROC-AUC. 0.5 is guessing and 1.0 is perfect.")
+    error.metric("Probability error", f"{metrics['brier_score']:.3f}", border=True,
+                 help="Brier score. Lower is better.")
+
+    st.subheader("Offer rules")
+    st.caption("These numbers are assumptions. Places are a share of all customers.")
+    used = df["recommended_strategy"].value_counts()
+    rules = pd.DataFrame([
+        {"offer": OFFER_NAMES[name], "cost": rule["cost"], "effect": rule["effectiveness"],
+         "penalty": rule["risk_penalty"], "places": max(1, math.ceil(len(df) * rule["cap_percent"])),
+         "used": int(used.get(name, 0))}
+        for name, rule in STRATEGIES.items() if name != "no_action"
+    ])
+    st.dataframe(rules, hide_index=True, width="stretch", column_config={
+        "offer": "Offer",
+        "cost": st.column_config.NumberColumn("Cost per customer", format="dollar", step=1),
+        "effect": st.column_config.NumberColumn("Assumed effect", format="percent",
+                                                help="Share of the value at risk that the offer is assumed to keep."),
+        "penalty": st.column_config.NumberColumn("Base risk penalty", format="dollar", step=1),
+        "places": "Places available", "used": "Places used",
+    })
+    st.caption(
+        "Test customers are a random sample of a telecom dataset, with bills multiplied by "
+        f"{FINTECH_SCALE} to look like bank amounts. Churn risk is read as the chance of leaving "
+        f"within a month, and future revenue is discounted by {ANNUAL_DISCOUNT_RATE:.0%} a year. "
+        f"Model run {metadata['run_id'][:12]}, trained {metadata['trained_at_utc'][:10]}."
     )
 
+
+# ---------- PAGE ----------
+
+st.set_page_config(page_title="FinPulse", page_icon=":material/monitoring:", layout="wide")
+require_login()
+
+try:
+    df, metadata = load_snapshot()
+    show_header(df)
+    rows = show_filters(df)
+    if rows.empty:
+        st.info("No customers match these filters. Lower the minimum risk or pick another segment or offer.")
+        st.stop()
+    show_headline(rows)
+    offers, customers, segments, model = st.tabs(["Offers", "Customers", "Segments", "Model and rules"])
+    with offers:
+        show_offers(rows)
+    with customers:
+        show_customers(rows)
+    with segments:
+        show_segments(rows)
+    with model:
+        show_model(df, metadata)
 except Exception:
     ref_id = uuid.uuid4().hex[:8]
     logger.exception("Pipeline failure (ref %s)", ref_id)

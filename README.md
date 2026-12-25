@@ -19,7 +19,7 @@ The Random Forest had higher average precision than logistic regression; the two
 
 See the [results and calibration plot](docs/results.md) and the [model card](docs/model-card.md). Run `python scripts/report_metrics.py` from the repository root to regenerate the results.
 
-![FinPulse holdout dashboard showing 217% risk-adjusted net ROI and explaining that 0% is break-even](docs/images/dashboard_main.jpg)
+![FinPulse dashboard showing $21,858 net value, a 217% return on spend, net value by offer, and which customers get an offer](docs/images/dashboard_main.jpg)
 
 *Dashboard overview for the Telco proxy holdout. The figures are scenario estimates.*
 
