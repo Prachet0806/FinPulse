@@ -28,6 +28,7 @@ Modular, function-by-function reference for the FinPulse Customer Decision Intel
 | 13 | [Dashboard](13-dashboard.md) | `dashboard/app.py` — Streamlit executive UI |
 | 14 | [Scripts & CLI](14-scripts-cli.md) | `scripts/` entrypoints |
 | 15 | [Testing](15-testing.md) | `tests/` coverage and conventions |
+| 16 | [Insights](16-insights.md) | Why customers churn, who to contact, and what to try |
 
 Related:
 

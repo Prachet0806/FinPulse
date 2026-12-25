@@ -9,3 +9,4 @@ plotly==6.2.0
 pytest
 joblib==1.5.1
 pyarrow==23.0.1
+openpyxl==3.1.5

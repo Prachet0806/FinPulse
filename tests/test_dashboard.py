@@ -1,11 +1,15 @@
+import io
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
+from openpyxl import load_workbook
 from streamlit.testing.v1 import AppTest
 from test_training_inference_workflow import _historical_rows
 
 import pipeline.model_bundle as model_bundle
+from reporting.workbook import summary_workbook
 
 APP = str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py")
 
@@ -59,6 +63,34 @@ def test_what_if_replans_without_changing_the_headline(app):
     assert after["Net value"] == before["Net value"]
     assert after["Keep the current plan"].startswith("-$")
     assert (after["Replan for this effect"], after["Offers after replanning"]) == ("$0", "0")
+
+
+def test_contact_list_fits_the_team_and_only_follows_the_segment_filter(app):
+    _login(app, "clé")
+    app.number_input(key="capacity").set_value(10).run()
+    before = {m.label: m.value for m in app.metric}
+    assert not app.error
+    assert 0 < int(before["Customers to contact"]) <= 10
+
+    offer = next(s for s in app.selectbox if s.label == "Offer")
+    offer.set_value("No offer").run()
+    assert {m.label: m.value for m in app.metric}["Leavers reached"] == before["Leavers reached"]
+    offer.set_value("All customers").run()
+
+    segment = next(s for s in app.selectbox if s.label == "Segment")
+    segment.set_value(segment.options[1]).run()
+    assert not app.error
+    assert {m.label: m.value for m in app.metric}["Leavers reached"] != before["Leavers reached"]
+
+
+def test_workbook_has_summaries_but_no_customers(trained):
+    df = pd.read_parquet(model_bundle.EVALUATION_PATH)
+    book = load_workbook(io.BytesIO(summary_workbook(df, "run")))
+    assert book.sheetnames == ["About", "Churn drivers", "Driver ranking", "Segment profiles", "Offers",
+                               "Outreach curve"]
+    cells = {cell for sheet in book for row in sheet.iter_rows(values_only=True) for cell in row}
+    assert "customerID" not in cells
+    assert not cells & set(df["customerID"])
 
 
 def test_filters_reach_the_headline_and_handle_an_empty_view(app):

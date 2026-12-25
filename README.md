@@ -60,6 +60,14 @@ streamlit run dashboard/app.py
 
 The application checks a shared token before showing customer-level records. A real deployment still needs an authenticated gateway, individual access controls, transport security, and an approved data-retention policy. The dashboard refuses to load a holdout snapshot whose run ID differs from the active bundle.
 
+## Churn insights
+
+```bash
+python scripts/run_churn_drivers.py
+```
+
+This prints the largest churn gaps between customer groups and writes them to `data/processed/churn_drivers.csv`. The dashboard shows the same comparison, with contract type held constant, plus who to contact for a given team size. [Insights](docs/16-insights.md) has the findings and ideas to test. They are correlations on proxy data, not causes.
+
 ## Economic interpretation
 
 `total_retention_gain = churn_probability × estimated_clv × assumed_effectiveness` is a scenario calculation, not an experimentally measured treatment effect. `net_benefit` subtracts assumed strategy cost; `net_risk_adjusted` additionally subtracts the configured risk penalty. CLV is computed per month: `churn_probability` is read as a monthly churn chance and the 10% annual discount rate is converted to a monthly rate. The proxy data do not establish that horizon. The dashboard names these as scenario estimates and exposes the assumptions. The **What if** tab shows how the plan holds up when offers work less well than assumed, and where it breaks even. Prediction horizon, treatment effectiveness, cost of capital, and real-world calibration require representative dated data and outcome measurement before production use.

@@ -21,13 +21,20 @@ from configs.settings import ANNUAL_DISCOUNT_RATE, FINTECH_SCALE, MONTHLY_BUDGET
 from decision_engine.optimizer import build_strategy_candidates
 from decision_engine.portfolio_allocator import allocate_portfolio
 from decision_engine.strategy_library import STRATEGIES
+from intelligence.insights.churn_drivers import (
+    churn_labels, churn_rate_by, churn_rate_within, driver_ranking, driver_table,
+)
+from intelligence.insights.model_tradeoff import outreach_at, outreach_curve, threshold_for_capacity
+from intelligence.segmentation.segment_insights import segment_profile
 from pipeline.model_bundle import EVALUATION_PATH, load_bundle
+from reporting.workbook import summary_workbook
 from simulation.impact_simulator import simulate_impact
 
 setup_logging()
 logger = logging.getLogger(__name__)
 
 NO_OFFER = "No offer"
+MIN_GROUP = 30  # smaller groups give unreliable churn rates
 OFFER_NAMES = {
     name: NO_OFFER if name == "no_action" else name.replace("_", " ").capitalize()
     for name in STRATEGIES
@@ -82,9 +89,12 @@ def require_login():
 
 # ---------- PAGE SECTIONS ----------
 
-def show_header(df):
-    title, lock = st.columns([6, 1], vertical_alignment="center")
+def show_header(df, metadata):
+    title, export, lock = st.columns([5, 1, 1], vertical_alignment="center")
     title.title("Retention plan")
+    export.download_button("Excel", lambda: summary_workbook(df, metadata["run_id"]), "finpulse_summary.xlsx",
+                           icon=":material/download:", on_click="ignore", width="stretch",
+                           help="Summary tables for all test customers. Contains no customer IDs.")
     lock.button("Lock", icon=":material/lock:", on_click=st.session_state.clear, width="stretch")
     spent = simulate_impact(df)["total_strategy_cost"]
     st.markdown(
@@ -104,14 +114,13 @@ def show_filters(df):
     offer = offer_box.selectbox("Offer", ["All customers", "Any offer", *OFFER_NAMES.values()])
     min_risk = risk_box.slider("Minimum churn risk", 0, 100, 0, format="%d%%") / 100
 
-    mask = df["churn_probability"] >= min_risk
-    if segment != "All segments":
-        mask &= df["segment"] == segment
+    in_segment = df if segment == "All segments" else df[df["segment"] == segment]
+    mask = in_segment["churn_probability"] >= min_risk
     if offer == "Any offer":
-        mask &= df["offer"] != NO_OFFER
+        mask &= in_segment["offer"] != NO_OFFER
     elif offer != "All customers":
-        mask &= df["offer"] == offer
-    return df[mask]
+        mask &= in_segment["offer"] == offer
+    return in_segment[mask], in_segment
 
 
 def show_headline(rows):
@@ -227,7 +236,7 @@ def show_customers(rows):
         explain_offer(table.iloc[selected[0]])
 
 
-def show_segments(rows):
+def show_segments(rows, df):
     profile = rows.assign(left=rows["Churn"].eq("Yes")).groupby("segment", as_index=False).agg(
         customers=("customerID", "size"),
         tenure=("account_tenure_months", "mean"),
@@ -236,6 +245,11 @@ def show_segments(rows):
         actual=("left", "mean"),
         at_risk=("priority_score", "sum"),
     ).round({"tenure": 0, "spend": 0, "predicted": 3, "actual": 3, "at_risk": 0})
+    # Described against all customers, so the wording stays the same when the filters change.
+    described = segment_profile(df).set_index("segment_label")
+    described.index = described.index.str.replace("_", " ")
+    profile.insert(1, "description", profile["segment"].map(described["profile"].str.capitalize()))
+    profile["revenue_share"] = profile["segment"].map(described["share_of_revenue_at_risk"].round(2))
     st.subheader("Predicted and actual churn")
     st.caption("Bars of similar height mean the model's risk scores match what happened in that segment.")
     bars = profile.rename(columns={"predicted": "Predicted", "actual": "Actual"}).melt(
@@ -249,13 +263,105 @@ def show_segments(rows):
                       legend=dict(orientation="h", y=1.15, x=0))
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
     st.dataframe(profile, hide_index=True, width="stretch", column_config={
-        "segment": "Segment", "customers": "Customers",
+        "segment": "Segment", "description": "Compared with all customers", "customers": "Customers",
         "tenure": st.column_config.NumberColumn("Average months as customer", format="%.0f"),
         "spend": st.column_config.NumberColumn("Average monthly spend", format="dollar", step=1),
         "predicted": st.column_config.NumberColumn("Predicted churn", format="percent"),
         "actual": st.column_config.NumberColumn("Actual churn", format="percent"),
         "at_risk": st.column_config.NumberColumn("Value at risk", format="dollar", step=1),
+        "revenue_share": st.column_config.NumberColumn(
+            "Share of revenue at risk", format="percent",
+            help="Monthly spend times churn risk, as a share of the total for all test customers."),
     })
+
+
+def show_reasons(rows):
+    st.subheader("Why customers leave")
+    st.caption(f"What happened to {len(rows):,} test customers. Only the Segment filter applies here. "
+               "These are differences between groups, not proof of what makes people leave.")
+    table = driver_table(rows)
+    ranking = driver_ranking(table, min_customers=MIN_GROUP)
+    if ranking.empty:
+        st.info("There are too few customers here to compare groups.")
+        return
+    st.dataframe(
+        ranking[["driver", "highest_group", "highest_rate", "lowest_group", "lowest_rate", "gap_points"]]
+        .round({"highest_rate": 2, "lowest_rate": 2, "gap_points": 0}),
+        hide_index=True, width="stretch", column_config={
+            "driver": "Compared by", "highest_group": "Most likely to leave", "lowest_group": "Least likely to leave",
+            "highest_rate": st.column_config.NumberColumn("Left", format="percent"),
+            "lowest_rate": st.column_config.NumberColumn("Left ", format="percent"),
+            "gap_points": st.column_config.NumberColumn("Gap in points", format="%.0f"),
+        })
+
+    driver = st.selectbox("Compare customers by", ranking["driver"], key="driver")
+    left, right = st.columns(2, gap="large")
+    with left:
+        groups = churn_rate_by(rows, driver)
+        st.markdown(f"**Share who left, by {driver.lower()}**")
+        fig = px.bar(groups, x="churn_rate", y="group", text="churn_rate", custom_data=["customers"],
+                     labels={"churn_rate": "Left", "group": ""})
+        fig.update_traces(texttemplate="%{x:.0%}", textposition="outside", cliponaxis=False, width=0.4,
+                          hovertemplate="%{y}<br>%{x:.1%} of %{customdata[0]:,} customers left<extra></extra>")
+        fig.update_layout(height=50 + 50 * len(groups), barcornerradius=4, margin=dict(t=10, b=10, l=10, r=50),
+                          xaxis=dict(visible=False), yaxis=dict(autorange="reversed", type="category"))
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    with right:
+        if driver == "Contract" or "Contract" not in set(table["driver"]):
+            st.caption("Pick something other than contract to see whether its gap remains "
+                       "among customers with the same contract.")
+            return
+        st.markdown("**The same comparison within each contract type**")
+        within = churn_rate_within(rows, driver)
+        within = within[within["customers"] >= MIN_GROUP]
+        within = within.pivot(index="group", columns="control", values="churn_rate").round(2)
+        within = within.reindex([group for group in groups["group"] if group in within.index])
+        st.dataframe(within, width="stretch", column_config={
+            "group": driver,
+            **{contract: st.column_config.ProgressColumn(contract, format="percent", min_value=0, max_value=1)
+               for contract in within},
+        })
+        st.caption(f"If a gap shrinks here, contract type explains much of it. Groups under {MIN_GROUP} "
+                   "customers are left blank.")
+
+
+def show_contacts(rows):
+    st.subheader("Who to contact")
+    st.caption(f"Contact the customers with the highest churn risk first. Based on {len(rows):,} test customers. "
+               "Only the Segment filter applies here. This ranks by risk alone; the Offers tab also weighs value and cost.")
+    left_us, risk = churn_labels(rows), rows["churn_probability"]
+    by_team = st.radio("Choose by", ["Team capacity", "Risk cutoff"], horizontal=True) == "Team capacity"
+    if by_team:
+        size = st.number_input("Customers your team can contact", 1, len(rows), min(300, len(rows)), step=25,
+                               key="capacity")
+        result = threshold_for_capacity(left_us, risk, size)
+    else:
+        result = outreach_at(left_us, risk, st.slider("Contact everyone with a risk of at least", 5, 95, 50, step=5,
+                                                      format="%d%%", key="cutoff") / 100)
+
+    contacted, reached, useful, missed = st.columns(4)
+    contacted.metric("Customers to contact", f"{result['contacted']:,}", border=True,
+                     help="Can be below your team's capacity when several customers have the same risk.")
+    reached.metric("Leavers reached", f"{result['churners_caught']:,} of {result['churners']:,}", border=True)
+    useful.metric("Contacts that reach a leaver", f"{result['precision']:.0%}" if result["contacted"] else "N/A",
+                  border=True, help="The other contacts go to customers who would have stayed anyway.")
+    missed.metric("Leavers missed", f"{result['churners_missed']:,}", border=True)
+    if by_team and result["contacted"]:
+        st.write(f"That means contacting everyone with a churn risk of {result['threshold']:.0%} or more.")
+
+    curve = outreach_curve(left_us, risk)
+    curve["precision"] = curve["precision"].where(curve["contacted"] > 0)
+    lines = curve.rename(columns={"recall": "Leavers reached", "precision": "Contacts that reach a leaver"}).melt(
+        "threshold", ["Leavers reached", "Contacts that reach a leaver"], "measure", "share")
+    fig = px.line(lines, x="threshold", y="share", color="measure",
+                  labels={"threshold": "Risk cutoff", "share": "Share", "measure": ""})
+    fig.update_traces(line_width=2, hovertemplate="%{fullData.name}: %{y:.0%}<extra></extra>")
+    if result["contacted"]:
+        fig.add_vline(x=result["threshold"], line_width=1.5, line_dash="dash", line_color="#9c9c9c")
+    fig.update_layout(height=360, hovermode="x unified", margin=dict(t=30, b=10, l=10, r=10),
+                      xaxis_tickformat=".0%", yaxis_tickformat=".0%", yaxis_range=[0, 1.02],
+                      legend=dict(orientation="h", y=1.1, x=0))
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 
 @st.cache_data(max_entries=100, show_spinner=False)
@@ -350,20 +456,24 @@ require_login()
 
 try:
     df, metadata = load_snapshot()
-    show_header(df)
-    rows = show_filters(df)
+    show_header(df, metadata)
+    rows, in_segment = show_filters(df)
     if rows.empty:
         st.info("No customers match these filters. Lower the minimum risk or pick another segment or offer.")
         st.stop()
     show_headline(rows)
-    offers, customers, segments, what_if, model = st.tabs(
-        ["Offers", "Customers", "Segments", "What if", "Model and rules"])
+    offers, customers, segments, reasons, contacts, what_if, model = st.tabs(
+        ["Offers", "Customers", "Segments", "Why they leave", "Who to contact", "What if", "Model and rules"])
     with offers:
         show_offers(rows)
     with customers:
         show_customers(rows)
     with segments:
-        show_segments(rows)
+        show_segments(rows, df)
+    with reasons:
+        show_reasons(in_segment)
+    with contacts:
+        show_contacts(in_segment)
     with what_if:
         show_what_if(df, metadata)
     with model:
