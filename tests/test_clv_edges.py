@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from intelligence.clv.clv_model import estimate_clv
 
@@ -21,6 +22,12 @@ def test_clv_retention_clipped():
     out = estimate_clv(_frame([-0.5]))
     assert np.isfinite(out["estimated_clv"].iloc[0])
     assert out["estimated_clv"].iloc[0] > 0
+
+
+def test_clv_uses_a_monthly_discount():
+    # 100/month, 10% monthly churn: 100 * 0.9 / (0.1 + 1.1 ** (1 / 12) - 1)
+    out = estimate_clv(_frame([0.1], avg=100.0))
+    assert out["estimated_clv"].iloc[0] == pytest.approx(833.5, abs=0.1)
 
 
 def test_clv_infinities_quarantined():

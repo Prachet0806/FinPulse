@@ -53,7 +53,7 @@ if not dashboard_token:
     st.stop()
 with st.sidebar:
     supplied_token = st.text_input("Access token", type="password")
-if not hmac.compare_digest(supplied_token, dashboard_token):
+if not hmac.compare_digest(supplied_token.encode(), dashboard_token.encode()):
     st.info("Enter the access token to view portfolio data.")
     st.stop()
 
@@ -189,7 +189,7 @@ try:
             legend=dict(orientation="h", yanchor="bottom", y=-0.2, xanchor="center", x=0.5),
             margin=dict(t=20, b=20, l=20, r=20)
         )
-    st.plotly_chart(fig_donut, width="stretch")
+        st.plotly_chart(fig_donut, width="stretch")
 
     with c2:
         st.header("Strategy Allocation")

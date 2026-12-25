@@ -7,14 +7,14 @@ import numpy as np
 import pandas as pd
 
 from configs import settings as _settings
-from configs.settings import EPS
+from configs.settings import EPS, EXACT_ALLOCATION_MAX_CUSTOMERS
 from decision_engine.strategy_library import STRATEGIES
 
 logger = logging.getLogger(__name__)
 
 
 def _exact_selection(candidates: pd.DataFrame, total_customers: int, budget: float, *, strict: bool):
-    """Solve the one-action-per-customer budgeted assignment for small cohorts."""
+    """Solve the one-action-per-customer budgeted assignment within the solver time limit."""
     from scipy.optimize import Bounds, LinearConstraint, milp
     from scipy.sparse import coo_matrix
 
@@ -58,13 +58,13 @@ def allocate_portfolio(
     *, method: str = "auto", budget: float | None = None,
 ):
     """
-    Budgeted allocation with exact small-cohort and greedy large-cohort modes.
+    Budgeted allocation with an exact solver and a greedy fallback.
 
     The budget defaults to MONTHLY_BUDGET. A non-positive budget blocks even
     zero-cost strategies (all no_action). Returns (df, allocation_summary).
 
-    Uses an exact integer solver for cohorts up to 200 customers; larger
-    cohorts use the documented greedy approximation.
+    Uses an exact integer solver for cohorts up to EXACT_ALLOCATION_MAX_CUSTOMERS;
+    larger cohorts, or a solver timeout, use the documented greedy approximation.
     """
     df = df.copy()
     if method not in {"auto", "exact", "greedy"}:
@@ -158,7 +158,7 @@ def allocate_portfolio(
 
     selection_method = "greedy"
     chosen = candidates
-    if method == "exact" or (method == "auto" and total_customers <= 200):
+    if method == "exact" or (method == "auto" and total_customers <= EXACT_ALLOCATION_MAX_CUSTOMERS):
         exact = _exact_selection(
             candidates, total_customers, float(budget_remaining), strict=method == "exact"
         )

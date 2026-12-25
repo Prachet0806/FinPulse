@@ -5,7 +5,7 @@ import logging
 import numpy as np
 import pandas as pd
 
-from configs.settings import CLV_MIN_DENOM, DISCOUNT_RATE
+from configs.settings import ANNUAL_DISCOUNT_RATE, CLV_MIN_DENOM
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +14,9 @@ def estimate_clv(df):
     """
     Estimate CLV using the financial retention formula:
     CLV = (ARPU * Retention) / (1 + Discount - Retention)
+
+    Every term is monthly: ARPU is revenue per month, churn_probability is read as
+    the chance of leaving within a month, and the annual discount rate is converted.
 
     Fail-closed: missing/NaN churn_probability -> retention 0 (CLV ~ 0).
     Missing or invalid money inputs are set to 0 and flagged.
@@ -36,7 +39,8 @@ def estimate_clv(df):
     invalid_arpu = ~np.isfinite(raw_arpu) | (raw_arpu < 0)
     arpu = raw_arpu.where(~invalid_arpu, 0.0)
 
-    denom = (1 + DISCOUNT_RATE - retention).clip(lower=CLV_MIN_DENOM)
+    monthly_discount = (1 + ANNUAL_DISCOUNT_RATE) ** (1 / 12) - 1
+    denom = (1 + monthly_discount - retention).clip(lower=CLV_MIN_DENOM)
     with np.errstate(divide="ignore", invalid="ignore"):
         clv = (arpu * retention) / denom
 

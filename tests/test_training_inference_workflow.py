@@ -50,6 +50,22 @@ def test_unlabeled_inference_is_batch_independent():
     }
 
 
+def test_inference_rejects_a_missing_trained_column():
+    bundle, _, _ = train_and_evaluate(_historical_rows(), publish=False)
+    new = _historical_rows().iloc[:2].drop(columns=["Churn", "Contract"])
+    with pytest.raises(ValueError, match="Contract"):
+        score_new_customers(new, bundle)
+
+
+def test_churn_probabilities_are_not_inflated_by_class_imbalance():
+    raw = _historical_rows(400)
+    rng = np.random.default_rng(5)
+    raw["Churn"] = np.where(rng.random(len(raw)) < 0.2, "Yes", "No")
+    _, evaluation, _ = train_and_evaluate(raw, publish=False)
+    observed = (raw["Churn"] == "Yes").mean()
+    assert evaluation[0]["churn_probability"].mean() == pytest.approx(observed, abs=0.06)
+
+
 def test_validator_rejects_nonfinite_and_conflicting_ids():
     raw = _historical_rows(8)
     raw.loc[0, "MonthlyCharges"] = np.inf

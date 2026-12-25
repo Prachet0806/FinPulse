@@ -1,5 +1,9 @@
+import numpy as np
 import pandas as pd
+import pytest
 
+from decision_engine.optimizer import build_strategy_candidates
+from decision_engine.portfolio_allocator import allocate_portfolio
 from simulation.impact_simulator import simulate_impact
 from simulation.roi_calculator import compute_roi
 from simulation.strategy_breakdown import strategy_impact_breakdown
@@ -20,6 +24,22 @@ def test_simulator_reports_gross_and_risk_adjusted():
     # Risk-adjusted <= gross net (penalties only subtract)
     assert impact["net_risk_adjusted"] <= impact["net_benefit"]
     assert impact["risk_penalty_total"] >= 0
+
+
+def test_simulator_total_matches_allocator_objective():
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({
+        "churn_probability": rng.uniform(0, 1, 100),
+        "estimated_clv": rng.uniform(0, 8000, 100),
+        "account_tenure_months": 24,
+        "tenure_segment_new": 0,
+    })
+    chosen, summary = allocate_portfolio(df, *build_strategy_candidates(df))
+    # Every strategy must be exercised, or a drifted formula could go unnoticed.
+    assert all(count > 0 for count in summary["assigned_counts"].values())
+    impact = simulate_impact(chosen)
+    assert impact["total_strategy_cost"] == summary["total_cost"]
+    assert impact["net_risk_adjusted"] == pytest.approx(summary["total_net_value"], abs=0.51)
 
 
 def test_simulator_quarantines_unknown_strategy_and_nan():

@@ -28,7 +28,7 @@ from simulation.roi_calculator import compute_roi
 from simulation.strategy_breakdown import strategy_impact_breakdown
 
 logger = logging.getLogger(__name__)
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 BUNDLE_PATH = Path(MODELS_DIR) / "finpulse_bundle.joblib"
 EVALUATION_PATH = Path(PROCESSED_DIR) / "evaluation.parquet"
 
@@ -61,7 +61,7 @@ def load_bundle(path: Path | None = None) -> dict:
         raise FileNotFoundError(f"No trained model bundle at {path}; run training first")
     bundle = joblib.load(path)  # Only load artifacts from the trusted local model directory.
     if not isinstance(bundle, dict) or bundle.get("version") != BUNDLE_VERSION:
-        raise ValueError("Unsupported FinPulse model bundle version")
+        raise ValueError("Unsupported FinPulse model bundle version; run training again")
     required = {"transformer", "segments", "churn_model", "feature_columns", "metadata"}
     if not required <= bundle.keys():
         raise ValueError("Incomplete FinPulse model bundle")
@@ -87,17 +87,13 @@ def train_and_evaluate(raw: pd.DataFrame, *, publish: bool = True) -> tuple:
     transformer = FeatureTransformer().fit(train_raw)
     train_features = transformer.transform(train_raw)
     holdout_features = transformer.transform(holdout_raw)
-    train_features, segments = segment_customers(
-        train_features, save_models=False, return_models=True
-    )
+    train_features, segments = segment_customers(train_features)
     if segments[0] is None:
         raise ValueError("Too few training rows to fit segmentation")
     holdout_features = apply_segment_models(holdout_features, segments)
     train_features = label_segments(train_features)
     holdout_features = label_segments(holdout_features)
-    model = train_churn_model(
-        train_features, save_model=False, validation_df=holdout_features
-    )
+    model = train_churn_model(train_features, holdout_features)
     scored, impact, roi, breakdown = _score_features(holdout_features, model)
     run_id = uuid4().hex
     scored["model_run_id"] = run_id

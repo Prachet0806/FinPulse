@@ -3,6 +3,7 @@ import math
 import pandas as pd
 
 from configs import settings
+from decision_engine import portfolio_allocator
 from decision_engine.portfolio_allocator import allocate_portfolio
 
 
@@ -43,7 +44,7 @@ def test_allocator_small_n_cap_and_dup_index():
     costs = {"loan_offer": pd.Series([50.0, 50.0, 50.0], index=df.index)}
     out, summary = allocate_portfolio(df, nets, costs)
     # max(1, ceil(3*0.10)) = 1 slot
-    assert (out["recommended_strategy"] == "loan_offer").sum() <= 1
+    assert (out["recommended_strategy"] == "loan_offer").sum() == 1
     assert not bool(out.index.duplicated().any())
 
 
@@ -85,9 +86,15 @@ def test_exact_allocator_beats_density_greedy_when_budget_blocks_larger_gain(mon
         assert expanded["total_net_value"] == 160.0
 
 
-def test_auto_allocator_solves_exact_at_cohort_cutoff():
-    df, values, costs = _inputs(n=200)
+def test_auto_allocator_solves_exact_for_a_full_holdout_sized_cohort():
+    df, values, costs = _inputs(n=1400)
     _, summary = allocate_portfolio(df, values, costs)
     assert summary["method"] == "exact"
-    assert summary["assigned_counts"]["loan_offer"] == 20
-    assert summary["total_net_value"] == 10_000.0
+    assert summary["assigned_counts"]["loan_offer"] == 140
+    assert summary["total_net_value"] == 70_000.0
+
+
+def test_auto_allocator_uses_greedy_above_the_cutoff(monkeypatch):
+    monkeypatch.setattr(portfolio_allocator, "EXACT_ALLOCATION_MAX_CUSTOMERS", 7)
+    _, summary = allocate_portfolio(*_inputs(n=8))
+    assert summary["method"] == "greedy"

@@ -17,7 +17,9 @@ Financial retention formula:
 CLV = (ARPU * Retention) / (1 + Discount - Retention)
 ```
 
-where `Retention = 1 − churn_probability`, `Discount = DISCOUNT_RATE (0.1)`.
+where `Retention = 1 − churn_probability`, `Discount` is `ANNUAL_DISCOUNT_RATE (0.1)`
+converted to a monthly rate. All terms are monthly: `churn_probability` is read as
+the chance of leaving within a month. The proxy data do not establish that horizon.
 
 ```python
 from intelligence.clv.clv_model import estimate_clv

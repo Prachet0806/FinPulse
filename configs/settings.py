@@ -18,13 +18,11 @@ PROCESSED_DIR = (BASE_DIR / "data" / "processed").resolve()
 # Model Parameters
 RANDOM_SEED = 42
 TEST_SIZE = 0.2
-DISCOUNT_RATE = 0.1
+ANNUAL_DISCOUNT_RATE = 0.1  # per year; estimate_clv converts it to the monthly period of revenue and churn
 
 # Decision Engine Constraints
 MONTHLY_BUDGET = 15000  # Global budget for retention campaigns
-
-# Segmentation Parameters
-DEFAULT_CLUSTERS = 4
+EXACT_ALLOCATION_MAX_CUSTOMERS = 100_000  # Larger cohorts use the greedy allocator
 
 # --- Centralized magic numbers (permissive fail-closed plan) ---
 FINTECH_SCALE = 10

@@ -17,8 +17,8 @@ All models use the same untouched holdout and a fixed churn threshold of `p ≥ 
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Majority class (training prevalence) | 0.500 | 0.265 | 0.000 | 0.000 | 0.195 |
 | Tenure only | 0.730 | 0.428 | 0.000 | 0.000 | 0.169 |
-| Logistic regression | 0.840 | 0.621 | 0.652 | 0.500 | 0.139 |
-| Random Forest | 0.841 | 0.647 | 0.548 | 0.743 | 0.153 |
+| Logistic regression | 0.839 | 0.621 | 0.653 | 0.503 | 0.139 |
+| Random Forest | 0.842 | 0.645 | 0.661 | 0.511 | 0.137 |
 
 - **Majority class.** Every row receives the training churn prevalence (26.5%), so the 0.50 threshold gives the majority label on this dataset.
 - **Tenure only.** Scores are the training churn rate in the tenure buckets ending at 12, 24, 48, 72 months, plus an open-ended last bucket. An empty bucket uses the overall training churn rate.
@@ -35,8 +35,8 @@ The upper panel compares mean predicted probability and observed churn in nonemp
 
 | SeniorCitizen (raw) | Rows | Churners | Churn rate | ROC-AUC | PR-AUC (AP) | Precision | Recall | Brier |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | 1,187 | 276 | 23.3% | 0.841 | 0.620 | 0.519 | 0.707 | 0.146 |
-| 1 | 222 | 98 | 44.1% | 0.793 | 0.718 | 0.634 | 0.847 | 0.190 |
+| 0 | 1,187 | 276 | 23.3% | 0.839 | 0.611 | 0.638 | 0.478 | 0.129 |
+| 1 | 222 | 98 | 44.1% | 0.803 | 0.727 | 0.720 | 0.602 | 0.183 |
 
 Group estimates use the same 0.50 threshold. They describe this proxy split and carry different sample sizes and churn prevalence.
 
@@ -46,11 +46,11 @@ KMeans uses four standardized training features and scores silhouettes on a repr
 
 | Candidate K | Silhouette | Selected |
 | ---: | ---: | :---: |
-| 2 | 0.4503 |  |
-| 3 | 0.4635 |  |
-| 4 | 0.4697 | Yes |
+| 2 | 0.4504 |  |
+| 3 | 0.4636 |  |
+| 4 | 0.4699 | Yes |
 | 5 | 0.4305 |  |
-| 6 | 0.4350 |  |
+| 6 | 0.4352 |  |
 
 ## Quarantine and validation
 
@@ -66,24 +66,24 @@ Ingestion read 7,043 rows and kept 7,043. One structurally invalid row can contr
 | Rows with conflicting records for the same customer ID | 0 |
 | **Total quarantined (unique rows)** | **0** |
 
-Ingestion collapsed 0 exact duplicates. The loader and validator found 11 missing or unparseable total-charge values before quarantine. Retained rows with this flag use the training median.
+Ingestion collapsed 0 exact duplicates. The loader and validator found 11 missing or unparseable total-charge values before quarantine. Blank totals become zero for customers with zero tenure and use the training median otherwise.
 
 On the scored holdout, 0 CLV results were flagged and set to zero because of invalid inputs or estimates. The simulator excluded 0 rows for unknown strategies, missing or non-finite inputs, churn probability outside [0, 1], or negative CLV.
 
 ## Allocation benchmark
 
-The benchmark draws 30 cohorts at each size from the scored holdout, without replacement within a cohort. Cohorts can overlap. The original seed and sampling order are reused. Each cohort runs with the configured $15,000 budget and a $250 stress-test budget, with identical eligible scenario values, costs, and caps. The benchmark forces both modes on both sides of the 200-customer automatic cutoff. Explicit exact runs request zero relative solver gap and fail the report if the solver cannot complete within its 10-second limit.
+The benchmark draws 30 cohorts at each size from the scored holdout, without replacement within a cohort. Cohorts can overlap. The original seed and sampling order are reused. Each cohort runs with the configured $15,000 budget and a $250 stress-test budget, with identical eligible scenario values, costs, and caps. The benchmark forces both modes. Automatic allocation uses the exact solver up to 100,000 customers and greedy above that or on a solver timeout. Explicit exact runs request zero relative solver gap and fail the report if the solver cannot complete within its 10-second limit.
 
 The gap is the exact objective minus the greedy objective. Relative gaps divide by the exact objective and exclude zero-objective cohorts. The objective is risk-adjusted scenario value, reported in simulated dollars.
 
 | Customers | Budget | Cohorts | Exact wins | Positive exact objective | Mean gap | Median gap | P95 gap | Max gap | Mean gap ($) | Max gap ($) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 180 | $15,000 | 30 | 30 | 30 | 25.11% | 23.81% | 40.96% | 46.33% | $136.39 | $328.55 |
-| 180 | $250 | 30 | 30 | 30 | 9.48% | 7.84% | 18.21% | 21.10% | $24.46 | $59.74 |
-| 200 | $15,000 | 30 | 30 | 30 | 22.87% | 21.37% | 36.11% | 43.88% | $142.00 | $295.37 |
-| 200 | $250 | 30 | 29 | 30 | 7.64% | 8.06% | 15.08% | 17.04% | $20.73 | $56.95 |
-| 220 | $15,000 | 30 | 30 | 30 | 24.60% | 23.60% | 37.24% | 39.81% | $160.31 | $286.21 |
-| 220 | $250 | 30 | 28 | 30 | 7.86% | 6.72% | 19.20% | 19.56% | $21.83 | $56.43 |
+| 180 | $15,000 | 30 | 30 | 30 | 9.04% | 9.06% | 11.47% | 11.86% | $248.09 | $321.71 |
+| 180 | $250 | 30 | 30 | 30 | 2.87% | 2.85% | 4.67% | 5.01% | $56.65 | $98.57 |
+| 200 | $15,000 | 30 | 30 | 30 | 9.38% | 9.32% | 12.50% | 13.82% | $291.87 | $388.53 |
+| 200 | $250 | 30 | 30 | 30 | 2.52% | 2.44% | 4.86% | 5.19% | $54.29 | $98.90 |
+| 220 | $15,000 | 30 | 30 | 30 | 9.00% | 9.14% | 11.44% | 12.47% | $303.65 | $359.77 |
+| 220 | $250 | 30 | 30 | 30 | 2.28% | 2.04% | 4.54% | 5.19% | $53.08 | $102.07 |
 
 ### How often the budget binds
 
@@ -91,11 +91,11 @@ Full spend counts runs where spend equals the budget. The last count checks whet
 
 | Customers | Budget | Exact spends full budget | Greedy spends full budget | Exact objective reduced vs. reference | Max spend (either mode) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 180 | $15,000 | 0/30 | 0/30 | — | $900.00 |
+| 180 | $15,000 | 0/30 | 0/30 | — | $2,000.00 |
 | 180 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
-| 200 | $15,000 | 0/30 | 0/30 | — | $1,000.00 |
+| 200 | $15,000 | 0/30 | 0/30 | — | $2,200.00 |
 | 200 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
-| 220 | $15,000 | 0/30 | 0/30 | — | $1,100.00 |
+| 220 | $15,000 | 0/30 | 0/30 | — | $2,200.00 |
 | 220 | $250 | 30/30 | 30/30 | 30/30 | $250.00 |
 
 The measured gaps apply to the sampled proxy cohorts under the configured scenario.

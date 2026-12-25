@@ -1,46 +1,6 @@
 # intelligence/churn/churn_scoring.py
 
-import json
-import logging
-import os
-
 import pandas as pd
-
-from configs.settings import MODELS_DIR
-
-logger = logging.getLogger(__name__)
-
-
-def _resolve_feature_cols(model, df: pd.DataFrame) -> list:
-    """Prefer the passed model's schema, then legacy sidecars and fallback."""
-    try:
-        from intelligence.churn.churn_model import FEATURE_COLS
-    except ImportError:
-        FEATURE_COLS = None
-    cols = None
-    if hasattr(model, "feature_names_in_"):
-        try:
-            cols = list(model.feature_names_in_)
-        except TypeError:
-            cols = None
-    if not cols:
-        cols = list(FEATURE_COLS) if FEATURE_COLS else None
-    if not cols:
-        path = os.path.join(MODELS_DIR, "churn_feature_columns.json")
-        if os.path.exists(path):
-            try:
-                with open(path, encoding="utf-8") as f:
-                    cols = json.load(f)
-            except (OSError, ValueError):
-                cols = None
-    if not cols:
-        logger.warning("No saved feature columns; falling back to numeric dtypes")
-        X = df.select_dtypes(include=["number", "bool"])
-        drop = {"Churn", "churn", "customerID", "segment_id", "segment_label",
-                "churn_probability", "estimated_clv", "priority_score",
-                "retention_gain", "recommended_strategy"}
-        cols = [c for c in X.columns if c not in drop]
-    return cols
 
 
 def score_churn(model, df):
@@ -48,8 +8,7 @@ def score_churn(model, df):
     Generate churn probabilities with train/serve column parity.
     """
     df = df.copy()
-    cols = _resolve_feature_cols(model, df)
-    X = df.reindex(columns=cols, fill_value=0)
+    X = df.reindex(columns=model.feature_names_in_, fill_value=0)
     # Coerce bools/non-numeric leftovers
     for c in X.columns:
         if str(X[c].dtype) == "bool":

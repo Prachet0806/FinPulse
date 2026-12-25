@@ -32,7 +32,7 @@ def main():
         kwargs["data_path"] = args.data_path
     try:
         orchestrator = PipelineOrchestrator(**kwargs)
-        df, _, _, _ = orchestrator.run_full_pipeline(mode=args.mode)
+        df, impact, roi, breakdown = orchestrator.run_full_pipeline(mode=args.mode)
     except Exception:
         logger.exception("Fatal pipeline error")
         sys.exit(1)
@@ -44,6 +44,10 @@ def main():
         "estimated_clv",
         "recommended_strategy"
     ]].head())
+    print("\nUnvalidated scenario estimate:", impact)
+    print("Gross scenario ROI:", roi)
+    print("\nStrategy breakdown:")
+    print(breakdown)
 
 
 if __name__ == "__main__":

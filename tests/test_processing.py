@@ -1,7 +1,7 @@
 import pytest
 import pandas as pd
 import numpy as np
-from processing.feature_engineering import build_features, fintech_rename_columns, create_behavioral_features
+from processing.feature_engineering import fintech_rename_columns, create_behavioral_features
 
 def test_fintech_rename_columns():
     df = pd.DataFrame({
@@ -14,18 +14,17 @@ def test_fintech_rename_columns():
     assert "monthly_spend" in df_renamed.columns
     assert "lifetime_value" in df_renamed.columns
 
-def test_division_by_zero_fix():
-    """Verify that tenure=0 is fail-closed: NaN + flag, never inf."""
+def test_zero_tenure_uses_own_monthly_charge():
+    """tenure=0 has no history: use the monthly charge and flag it, never inf."""
     df = pd.DataFrame({
         "account_tenure_months": [0, 10],
-        "lifetime_value": [100, 100],
+        "lifetime_value": [0, 100],
         "monthly_spend": [10, 10]
     })
 
     df_features = create_behavioral_features(df)
 
-    # Check the tenure=0 case: NaN + flagged, not silent 0/inf
-    assert pd.isna(df_features.iloc[0]["avg_revenue_per_month"])
+    assert df_features.iloc[0]["avg_revenue_per_month"] == 10
     assert df_features.iloc[0]["is_zero_tenure"] == 1
     assert np.isfinite(df_features["avg_revenue_per_month"].dropna()).all()
     # Check regular case

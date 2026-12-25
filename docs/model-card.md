@@ -12,10 +12,10 @@ After validation and deduplication, the pipeline uses an 80/20 split stratified 
 
 | Model | ROC-AUC | PR-AUC (AP) | Precision | Recall | Brier |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Random Forest | 0.841 | 0.647 | 0.548 | 0.743 | 0.153 |
-| Logistic regression | 0.840 | 0.621 | 0.652 | 0.500 | 0.139 |
+| Random Forest | 0.842 | 0.645 | 0.661 | 0.511 | 0.137 |
+| Logistic regression | 0.839 | 0.621 | 0.653 | 0.503 | 0.139 |
 
-The Random Forest has higher average precision and recall at this threshold. Logistic regression has higher precision and a lower Brier score. ROC-AUC is nearly tied on this split. The comparison shows a trade-off for probability-driven scenarios, where calibration matters as well as ranking. The full baseline comparison, calibration plot, group metrics, and input hash are in the [generated results](results.md).
+The Random Forest has higher average precision. The other metrics are nearly tied on this split. The Random Forest is trained without class weights: weighting raises recall at this threshold but inflates the probabilities, which the scenarios multiply into money. The full baseline comparison, calibration plot, group metrics, and input hash are in the [generated results](results.md).
 
 ## Sensitive fields
 
@@ -29,8 +29,8 @@ The Random Forest has higher average precision and recall at this threshold. Log
 
 | SeniorCitizen | Rows | Churners | Churn rate | ROC-AUC | PR-AUC (AP) | Precision | Recall | Brier |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | 1,187 | 276 | 23.3% | 0.841 | 0.620 | 0.519 | 0.707 | 0.146 |
-| 1 | 222 | 98 | 44.1% | 0.793 | 0.718 | 0.634 | 0.847 | 0.190 |
+| 0 | 1,187 | 276 | 23.3% | 0.839 | 0.611 | 0.638 | 0.478 | 0.129 |
+| 1 | 222 | 98 | 44.1% | 0.803 | 0.727 | 0.720 | 0.602 | 0.183 |
 
 These are Random Forest estimates on a single proxy split, with the same 0.50 threshold for both groups. Billing, contract, and service features can also correlate with demographic attributes. Decision impacts and fairness remain unvalidated.
 
@@ -42,19 +42,12 @@ These are Random Forest estimates on a single proxy split, with the same 0.50 th
 
 ## Parity and workflow tests
 
-### Churn feature parity
-
-| Test | What it asserts |
-| --- | --- |
-| `test_churn_train_score_parity_and_unseen_category` | Trains and persists the standalone model, scores a copy of the encoded training frame, checks that churn probabilities lie in [0, 1], and checks that the saved metrics include precision, recall, F1, and ROC-AUC. The test name mentions an unseen category, but the fixture passed to scoring is unchanged. |
-
-[Test source](../tests/test_churn_features_parity.py)
-
 ### Simulator parity
 
 | Test | What it asserts |
 | --- | --- |
 | `test_simulator_reports_gross_and_risk_adjusted` | The input columns are unchanged, gross retention gain is positive, penalties are nonnegative, and risk-adjusted net is at most net benefit before penalties. |
+| `test_simulator_total_matches_allocator_objective` | The simulator's cost and risk-adjusted net match the allocator's totals within rounding, with every strategy assigned at least once. |
 | `test_simulator_quarantines_unknown_strategy_and_nan` | An unknown strategy and a missing churn probability trigger two quarantines. Only the valid row contributes its configured retention gain. |
 | `test_roi_zero_cost_semantics` | Positive gain with zero cost yields infinite ROI. Zero gain with zero cost, non-finite cost, and negative cost each yield zero. |
 | `test_breakdown_returns_dataframe` | The strategy breakdown has the expected columns, accounts for all input rows, and its shares sum to 1. |
@@ -66,6 +59,8 @@ These are Random Forest estimates on a single proxy split, with the same 0.50 th
 | Test | What it asserts |
 | --- | --- |
 | `test_unlabeled_inference_is_batch_independent` | The evaluation row count matches the holdout metadata and the evaluation source identifies a separate validation frame. An unlabeled row with an unseen contract value receives the same churn probability alone and in a batch, and its standalone strategy is recognized. |
+| `test_inference_rejects_a_missing_trained_column` | Scoring input without a column the model was trained on raises an error that names it. |
+| `test_churn_probabilities_are_not_inflated_by_class_imbalance` | With about 20% churners, the mean predicted probability stays within 0.06 of the observed rate. |
 | `test_validator_rejects_nonfinite_and_conflicting_ids` | One row with infinite monthly charges and two conflicting rows for one ID are quarantined. Both affected IDs are absent from the clean data. |
 | `test_bundle_rejects_mixed_feature_schema` | Loading a bundle with a feature list that disagrees with the fitted model raises a schema error. |
 | `test_preprocessing_fits_only_training_rows` | The scored customer IDs match the expected holdout and are disjoint from training IDs. The stored total-charge median equals the training median after financial scaling. |

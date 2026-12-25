@@ -24,6 +24,19 @@ def test_quarantine_bad_rows_continue():
     assert len(validate_data(df)) == 1
 
 
+def test_blank_total_is_zero_for_new_customers_only():
+    df = pd.DataFrame({
+        "customerID": ["new", "old"],
+        "tenure": [0, 5],
+        "MonthlyCharges": [20.0, 20.0],
+        "TotalCharges": [None, None],
+    })
+    clean, _, _ = validate_data(df, return_report=True, require_target=False, impute=False)
+    assert clean["TotalCharges"].iloc[0] == 0.0
+    assert pd.isna(clean["TotalCharges"].iloc[1])
+    assert clean["is_totalcharges_missing"].tolist() == [0, 1]
+
+
 def test_totalcharges_coerce_then_median():
     df = pd.DataFrame({
         "customerID": ["1", "2", "3"],

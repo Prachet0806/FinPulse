@@ -27,7 +27,15 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
-from configs.settings import BASE_DIR, MONTHLY_BUDGET, RANDOM_SEED, RAW_DATA_PATH, TENURE_BINS, TEST_SIZE
+from configs.settings import (
+    BASE_DIR,
+    EXACT_ALLOCATION_MAX_CUSTOMERS,
+    MONTHLY_BUDGET,
+    RANDOM_SEED,
+    RAW_DATA_PATH,
+    TENURE_BINS,
+    TEST_SIZE,
+)
 from decision_engine.optimizer import build_strategy_candidates
 from decision_engine.portfolio_allocator import allocate_portfolio
 from ingestion.loader import load_data
@@ -274,7 +282,8 @@ def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, out
         "",
         f"Ingestion collapsed {validation['n_deduped']:,} exact duplicates. The loader and validator "
         f"found {validation['totalcharges_coerced_nulls']:,} missing or unparseable total-charge values "
-        "before quarantine. Retained rows with this flag use the training median.",
+        "before quarantine. Blank totals become zero for customers with zero tenure and use the "
+        "training median otherwise.",
         "",
         f"On the scored holdout, {int(scored['is_clv_quarantined'].sum()):,} CLV results were flagged "
         "and set to zero because of invalid inputs or estimates. The simulator excluded "
@@ -287,7 +296,8 @@ def render_report(data_path, data_bytes, bundle, evaluation, train, holdout, out
         "replacement within a cohort. Cohorts can overlap. The original seed and sampling order "
         f"are reused. Each cohort runs with the configured ${MONTHLY_BUDGET:,.0f} budget and a "
         f"${TIGHT_BUDGET:,.0f} stress-test budget, with identical eligible scenario values, costs, and caps. "
-        "The benchmark forces both modes on both sides of the 200-customer automatic cutoff. "
+        "The benchmark forces both modes. Automatic allocation uses the exact solver up to "
+        f"{EXACT_ALLOCATION_MAX_CUSTOMERS:,} customers and greedy above that or on a solver timeout. "
         "Explicit exact runs request zero relative solver gap and fail the report if the solver "
         "cannot complete within its 10-second limit.",
         "",

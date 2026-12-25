@@ -62,6 +62,10 @@ def validate_data(
             df["TotalCharges"].astype(str).str.strip(), errors="coerce"
         )
         report["totalcharges_coerced_nulls"] = int(df["TotalCharges"].isna().sum())
+        if "tenure" in df.columns:
+            # A customer with no completed month has paid nothing yet; not a value to impute.
+            new_customer = pd.to_numeric(df["tenure"], errors="coerce") == 0
+            df.loc[new_customer & df["TotalCharges"].isna(), "TotalCharges"] = 0.0
 
     # 3. Split quarantine (structural) vs cleanable
     reasons = _structural_reasons(df, require_target, missing_cols)
